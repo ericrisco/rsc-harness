@@ -911,7 +911,7 @@ providers:
         : "${MINIMAX_API_KEY:?MINIMAX_API_KEY not set}"
         case "${MINIMAX_REGION:-global}" in
           global) base_url="https://api.minimax.io/v1" ;;
-          cn) base_url="https://api.minimax.cn/v1" ;;
+          cn) base_url="https://api.minimaxi.com/v1" ;;
           *) echo "MINIMAX_REGION must be global or cn" >&2; exit 1 ;;
         esac
         curl -fsS --max-time 30 "$base_url/models" -H "Authorization: Bearer $MINIMAX_API_KEY" |
