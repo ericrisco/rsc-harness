@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from './helpers/scratch.js';
 import { join, dirname } from 'node:path';
@@ -250,4 +250,41 @@ test('#378 — PowerShell hook data follows the same profile decisions as Bash',
   mkdirSync(join(tech, '.rsc'), { recursive: true });
   writeFileSync(join(tech, '.rsc', '.no-danger-guard'), '');
   assert.equal(decide(`${remove} .`, tech, 'PowerShell').decision, 'allow');
+});
+
+test('credential filenames prompt for review before a Claude commit or an unpublished push', () => {
+  const repo = guardedRoot();
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.test');
+  writeFileSync(join(repo, '.env.example'), 'PLACEHOLDER=\n');
+  git('add', '.env.example');
+  assert.equal(decide('git commit -m example', repo).decision, 'allow');
+  writeFileSync(join(repo, '.env'), 'SYNTHETIC_FIXTURE=1\n');
+  writeFileSync(join(repo, 'README.md'), 'public');
+  git('add', 'README.md');
+  git('commit', '-qm', 'public baseline');
+  writeFileSync(join(repo, 'README.md'), 'updated');
+  git('add', '.env');
+  assert.equal(decide('git commit -m docs -- README.md', repo).decision, 'allow');
+  for (const shell of ['Bash', 'PowerShell']) {
+    assert.equal(decide('git commit -m fixture', repo, shell).decision, 'ask');
+  }
+  git('commit', '-qm', 'temporary fixture');
+  git('rm', '-q', '.env');
+  git('commit', '-qm', 'remove fixture');
+  assert.equal(decide('git push origin main', repo).decision, 'ask');
+  assert.equal(decide('git push --follow-tags', repo).decision, 'ask');
+  git('tag', '-am', 'branch-specific tag', 'fixture-private');
+  git('branch', 'unrelated-work');
+  git('switch', '-qc', 'public', 'HEAD~2');
+  git('remote', 'add', 'origin', repo);
+  git('update-ref', 'refs/remotes/origin/public', 'HEAD');
+  git('branch', '--set-upstream-to=origin/public');
+  assert.equal(decide('git push', repo).decision, 'allow');
+  assert.equal(decide('git push --follow-tags', repo).decision, 'allow');
+  git('switch', '-q', 'main');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  assert.equal(decide('git push origin main', repo).decision, 'allow');
 });

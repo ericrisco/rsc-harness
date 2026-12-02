@@ -81,7 +81,13 @@ function fixedFor({ target, skills, agents, memoryMode }) {
   const out = [];
   for (const command of FIXED_COMMANDS) {
     if (command.kind === 'skill') {
-      if (!skillSet.has(command.backing) || spec.skillsAreCommands) continue;
+      if (!skillSet.has(command.backing)) continue;
+      if (spec.skillsAreCommands) {
+        if (target === 'claude' && command.name === 'ship') {
+          out.push({ ...command, name: 'rsc-ship', body: 'Read .rsc/skills/ship/SKILL.md in the project and follow its checks and landing procedure for {{ARGS}}.' });
+        }
+        continue;
+      }
       out.push({ ...command });
     } else if (command.kind === 'testing-skill') {
       if (!testing.length || spec.skillsAreCommands) continue;
@@ -204,7 +210,7 @@ export function reconcileCommands(target, cwd, previousNames = [], desiredComman
 }
 
 export function allPotentialCommandNames() {
-  const names = new Set(fixedCommandNames());
+  const names = new Set([...fixedCommandNames(), 'rsc-ship']);
   // Every stack alias follows directly from catalog metadata; no second mapping.
   const agents = allAgentNames();
   const skills = [...new Set(agents.flatMap((id) => agentByName(id)?.skills || []))];

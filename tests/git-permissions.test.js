@@ -23,8 +23,26 @@ test('gp01 · a harness installed from scratch allows commit, push and PR, and a
   await applyInstall({ skillIds: ['suggest'], target: 'claude', cwd });
   const { permissions } = json(join(cwd, '.claude', 'settings.json'));
   for (const rule of ['Bash(git commit *)', 'Bash(git push *)', 'Bash(gh pr create *)']) assert.ok(permissions.allow.includes(rule), rule);
-  assert.ok(permissions.ask.includes('Bash(git push --force*)'));
+  for (const shell of ['PowerShell', 'Bash']) {
+    assert.ok(permissions.allow.includes(shell + '(git commit *)'));
+    assert.ok(permissions.allow.includes(shell + '(git push *)'));
+    assert.ok(permissions.ask.includes(shell + '(git push --force*)'));
+  }
   assert.equal(readManifest(cwd).gitPermissions, true, 'the decision travels with the project');
+});
+
+test('a pre-existing PowerShell rule survives disabling, syncing and uninstalling Git permissions', () => {
+  const cwd = project();
+  mkdirSync(join(cwd, '.claude'));
+  const path = join(cwd, '.claude', 'settings.json');
+  const permissions = { allow: ['PowerShell(git commit *)'], ask: ['PowerShell(git push -f*)'] };
+  writeFileSync(path, JSON.stringify({ permissions }));
+  unwireGitPermissions('claude', cwd);
+  assert.deepEqual(json(path).permissions, permissions);
+  wireGitPermissions('claude', cwd);
+  wireGitPermissions('claude', cwd);
+  unwireGitPermissions('claude', cwd);
+  assert.deepEqual(json(path).permissions, permissions);
 });
 
 test('gp02 · a project adopted before this keeps its permissions untouched until someone turns it on', async () => {

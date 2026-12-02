@@ -17,9 +17,11 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const GIT_PERMISSION_TARGETS = Object.freeze(['claude', 'codex', 'gemini', 'opencode']);
 
-const CLAUDE_ALLOW = ['Bash(git commit *)', 'Bash(git push *)', 'Bash(gh pr create *)'];
+const claudeShellRules = commands => ['Bash', 'PowerShell'].flatMap(shell => commands.map(command => `${shell}(${command})`));
+const CLAUDE_ALLOW = claudeShellRules(['git commit *', 'git push *', 'gh pr create *']);
 // `ask` beats `allow` in Claude Code, and applies to any subcommand of a chain.
-const CLAUDE_ASK = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git push * -f*)'];
+export const claudeGitOwnershipPath = cwd => join(cwd, '.rsc', 'claude-git-ownership.json');
+const CLAUDE_ASK = claudeShellRules(['git push --force*', 'git push -f*', 'git push * --force*', 'git push * -f*']);
 const GEMINI_ALLOW = ['run_shell_command(git commit)', 'run_shell_command(git push)', 'run_shell_command(gh pr create)'];
 // OpenCode: the last matching rule wins, so the force-push asks come after the allows.
 const OPENCODE_BASH = [
@@ -230,8 +232,15 @@ export function wireGitPermissions(target, cwd = process.cwd()) {
   if (!config) return { mode: 'config-invalid', path }; // never overwrite a file we cannot read
   if (target === 'claude') {
     config.permissions ||= {};
-    config.permissions.allow = addAll(config.permissions.allow, CLAUDE_ALLOW);
-    config.permissions.ask = addAll(config.permissions.ask, CLAUDE_ASK);
+    const ownershipPath = claudeGitOwnershipPath(cwd);
+    const owned = readJson(ownershipPath) || {};
+    for (const [kind, rules] of [['allow', CLAUDE_ALLOW], ['ask', CLAUDE_ASK]]) {
+      const existing = config.permissions[kind] || [];
+      owned[kind] = rules.filter(rule => rule.startsWith('PowerShell(') &&
+        (!existing.includes(rule) || owned[kind]?.includes(rule)));
+      config.permissions[kind] = addAll(existing, rules);
+    }
+    writeJson(ownershipPath, owned);
   } else if (target === 'gemini') {
     config.tools ||= {};
     config.tools.allowed = addAll(config.tools.allowed, GEMINI_ALLOW);
@@ -259,8 +268,13 @@ export function unwireGitPermissions(target, cwd = process.cwd()) {
   const config = readJson(path);
   if (!config) return [];
   if (target === 'claude' && config.permissions) {
-    config.permissions.allow = dropAll(config.permissions.allow, CLAUDE_ALLOW);
-    config.permissions.ask = dropAll(config.permissions.ask, CLAUDE_ASK);
+    const ownershipPath = claudeGitOwnershipPath(cwd);
+    const owned = readJson(ownershipPath) || {};
+    for (const [kind, rules] of [['allow', CLAUDE_ALLOW], ['ask', CLAUDE_ASK]]) {
+      const managed = rules.filter(rule => rule.startsWith('Bash(') || owned[kind]?.includes(rule));
+      config.permissions[kind] = dropAll(config.permissions[kind], managed);
+    }
+    rmSync(ownershipPath, { force: true });
     for (const k of ['allow', 'ask']) if (Array.isArray(config.permissions[k]) && !config.permissions[k].length) delete config.permissions[k];
     if (!Object.keys(config.permissions).length) delete config.permissions;
   } else if (target === 'gemini' && config.tools) {

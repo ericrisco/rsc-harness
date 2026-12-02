@@ -10,7 +10,8 @@
 
 1. `cp .env.example .env && chmod 600 .env`
 2. Fill in the real values from the provider dashboard (link in `CREDENTIALS.md`).
-3. `./test_connection.sh` (or `python3 test_connection.py`) — should end with
+3. Implement a read-only provider request in the connection test and replace the placeholder failure.
+4. `./test_connection.sh` (or `python3 test_connection.py`) — should end with
    `OK — …`.
 
 ## Scripts

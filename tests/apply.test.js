@@ -662,7 +662,7 @@ test('claude: wires ship-guard on PreToolUse(Bash), materialized + idempotent', 
   const settings = JSON.parse(readFileSync(join(cwd, '.claude/settings.json'), 'utf8'));
   const guards = settings.hooks.PreToolUse.filter((e) => JSON.stringify(e).includes('ship-guard'));
   assert.equal(guards.length, 1, 'exactly one ship-guard PreToolUse entry');
-  assert.equal(guards[0].matcher, 'Bash', 'matches Bash tool calls');
+  assert.equal(guards[0].matcher, 'Bash|PowerShell', 'matches both shell tools');
   const cmd = guards[0].hooks[0].command;
   assert.ok(cmd.startsWith('node '), 'invoked via node (Windows-safe)');
   assert.ok(cmd.includes('.rsc/ship-guard.mjs'), 'runs the ship-guard script');
@@ -801,7 +801,7 @@ test('claude: wires gitmoji-guard on PreToolUse(Bash) as a third distinct guard,
   const settings = JSON.parse(readFileSync(join(cwd, '.claude/settings.json'), 'utf8'));
   const gitmoji = settings.hooks.PreToolUse.filter((e) => JSON.stringify(e).includes('gitmoji-guard'));
   assert.equal(gitmoji.length, 1, 'exactly one gitmoji-guard entry');
-  assert.equal(gitmoji[0].matcher, 'Bash');
+  assert.equal(gitmoji[0].matcher, 'Bash|PowerShell');
   assert.ok(gitmoji[0].hooks[0].command.startsWith('node '));
   assert.ok(existsSync(join(cwd, '.rsc/gitmoji-guard.mjs')), 'gitmoji-guard.mjs materialized');
   // The three Bash guards coexist; wiring one must never drop another.

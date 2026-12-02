@@ -310,7 +310,7 @@ commit on a closed `main` is still refused. It is saved as `gitPermissions` in `
 
 | Assistant | Where it goes |
 | --- | --- |
-| Claude Code | `.claude/settings.json` → `permissions.allow` (force-push under `ask`) |
+| Claude Code | `.claude/settings.json` → Bash and PowerShell rules under `permissions.allow` (force-push under `ask`) |
 | Codex | `.codex/rules/rsc-git.rules` (force-push → `prompt`) |
 | Gemini | `.gemini/settings.json` → `tools.allowed` |
 | OpenCode | `opencode.json`: the `permissions` list on OpenCode 2, `permission.bash` on 1.x. An `opencode.jsonc` is never rewritten; rsc prints the rules to paste. |
@@ -318,6 +318,20 @@ commit on a closed `main` is still refused. It is saved as `gitPermissions` in `
 
 `rsc git-permissions status | on | off` explains, per assistant, what rsc controls and what is left
 to the assistant.
+
+With the danger guard enabled for a mixed or non-technical profile, direct Git commits and pushes
+through Claude's shell tools can prompt for review of credential filenames. The guard checks the
+index before a commit and local outgoing history before a push. It looks for environment files,
+PEM and key files, and files in a `secrets/` directory. Example environment files such as
+`.env.example` are allowed. A filename check cannot identify a token inside an ordinary source file.
+Keep any content-based secret scanning enabled.
+
+The danger guard receives Bash and PowerShell tool events. Connector permissions control actions
+such as sending mail through Gmail. If the shell guard itself fails internally, its existing
+fail-open policy lets the assistant's ordinary permissions decide.
+
+In Claude Code, project skills can take precedence over built-in commands such as `/init` and
+`/plan`. Use `/rsc-ship` for the RSC shipping procedure when Claude provides its own `/ship`.
 
 ### Memory between sessions
 
