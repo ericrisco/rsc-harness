@@ -166,18 +166,13 @@ Follow [criterion evidence and rounds](references/per-task-review.md#criterion-e
 | Trivial, or no business weight | Fix it and record it in `decisions.md` with the task id |
 | Tier 2, contradicts a decision in `decisions.md`, or no convergence in 3 rounds | Park the task in the **decision queue** (`blocking`) and continue with independent tasks |
 
-The **decision queue** is a `## Decision queue` section in `02-DOCS/wiki/sdd/progress/<slug>.md`, one
-entry per item: its kind, task id, tier, the question, the options, your recommendation, the
-evidence path. **Kind is `blocking` or `review-after`.** Tier 2, a contradiction with a recorded
-decision and no convergence are `blocking`: the task is parked, its dependents wait, and the branch
-cannot merge itself. An assumption you took so work could continue is `review-after`: nothing waits
-and it does not stop a self-merge — the human reads it afterwards. Only a human closes an entry —
-an agent's approval never counts as human.
+Record each item under `## Decision queue` in `02-DOCS/wiki/sdd/progress/<slug>.md` with its kind,
+task id, tier, question, options, recommendation and evidence path. A `blocking` item parks the task
+and its dependents and prevents self-merge. Use it for tier 2, a contradiction with a recorded decision
+or failure to converge. A `review-after` item records an assumption for later human review and allows
+work and self-merge to continue. Only a human closes either kind of entry.
 
-For a confirmed blocker observed in round 3, the owner can authorize one focused correction.
-Follow [exceptional recovery on the original task](../review/SKILL.md#exceptional-recovery-on-the-original-task)
-to record the decision, independent regression evidence and verdict. Keep the blocking queue entry
-until the owner closes it on a successful result.
+For a confirmed round-three blocker, the owner can authorize [one focused correction and independent validation](../review/references/exceptional-recovery.md). Keep the original task parked until the owner closes the blocking entry on a successful result.
 
 Then append the progress entry and show the checkpoint (below).
 
