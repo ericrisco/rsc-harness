@@ -29,13 +29,16 @@ If the video is *rendered from data/code* (charts, timelines, JSON-driven scenes
 
 ElevenLabs Python SDK. The call is `convert(text, voice_id, model_id, output_format)`; auth via `ELEVENLABS_API_KEY`.
 
+Set `ELEVENLABS_VOICE_ID` to a voice in your account's My Voices. To migrate a narration that used George, add Eldrin – Crisp British Baritone from the Voice Library and use its ID, `6WwXjDDEMyNmFG95zycZ`. Preview it with your script to check the delivery. [ElevenLabs voice replacements](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices)
+
 ```python
+import os
 from elevenlabs.client import ElevenLabs
 
 client = ElevenLabs()  # reads ELEVENLABS_API_KEY
 audio = client.text_to_speech.convert(
     text="Your narration script here.",
-    voice_id="JBFqnCBsd6RMkjVDRZzb",
+    voice_id=os.environ["ELEVENLABS_VOICE_ID"],
     model_id="eleven_multilingual_v2",     # final-quality VO
     output_format="mp3_44100_128",          # codec_samplerate_bitrate
 )
