@@ -120,6 +120,28 @@ test('one project option disables and re-enables every memory surface through th
   assert.equal(state.memory.mode, 'full');
 });
 
+test('Codex sync limits additional context to events that can emit it', async () => {
+  const cwd = repo();
+  const install = () => applyInstall({ skillIds: ['plan'], target: 'codex', home: cwd, cwd });
+  await install();
+  const path = join(cwd, '.codex', 'hooks.json');
+  const config = JSON.parse(readFileSync(path, 'utf8'));
+  const handlers = (hooks, event) => hooks[event].flatMap(entry => entry.hooks)
+    .filter(hook => hook.command.includes('session-memory-adapter'));
+  for (const event of ['Stop', 'PreCompact', 'SessionEnd']) {
+    for (const hook of handlers(config.hooks, event)) hook.additionalContextLimit = 1400;
+  }
+  writeFileSync(path, JSON.stringify(config));
+  await install();
+  const { hooks } = JSON.parse(readFileSync(path, 'utf8'));
+  for (const event of ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'PreCompact', 'SessionEnd']) {
+    const managed = handlers(hooks, event);
+    assert.ok(managed.length, event);
+    const expected = ['SessionStart', 'UserPromptSubmit', 'PostToolUse'].includes(event) ? 1400 : undefined;
+    for (const hook of managed) assert.equal(hook.additionalContextLimit, expected, event);
+  }
+});
+
 test('dry-run and backup inventory include memory files created by a real install', async () => {
   const cwd = repo();
   const preview = await applyInstall({ skillIds: ['plan'], target: 'codex', home: cwd, cwd, dryRun: true });

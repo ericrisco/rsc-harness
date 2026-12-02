@@ -87,7 +87,7 @@ function handler(target, event) {
   if (target === 'claude') value.command = claudeLifecycleCommand('session-memory-adapter.mjs', target, event);
   if (target === 'codex') {
     value.commandWindows = `node \"$((git rev-parse --show-toplevel).Trim())/.rsc/session-memory-adapter.mjs\" ${target} ${event}`;
-    value.additionalContextLimit = 1400;
+    if (['start', 'request', 'edit', 'boundary'].includes(event)) value.additionalContextLimit = 1400;
   }
   if (target === 'gemini') value.name = `rsc-memory-${event}`;
   return value;
