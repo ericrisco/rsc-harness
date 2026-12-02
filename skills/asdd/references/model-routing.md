@@ -141,7 +141,7 @@ To target another provider, change `models.provider` and set `models.tiers` to t
 | provider | heavy | balanced | light |
 | --- | --- | --- | --- |
 | `anthropic` | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` |
-| `openai` | `gpt-5.1` (or current flagship) | `gpt-5.1-mini` | `gpt-5.1-nano` |
+| `openai` | `gpt-6.2-astra` | `gpt-6.2-sol` | an available lightweight model |
 | `google` | `gemini-2.5-pro` | `gemini-2.5-flash` | `gemini-2.5-flash-lite` |
 | `openrouter` | a strong model slug | a mid model slug | a cheap/free model slug |
 
@@ -155,7 +155,7 @@ rsc installs a **`developer`** subagent into every assistant that supports file-
 harness is installed. It is the concrete embodiment of "run the fan-out on a smaller model":
 
 - It is pinned to the **balanced** tier — **Sonnet** for Anthropic-backed tools, the provider's
-  mid model elsewhere (Gemini Flash, GPT-mini). It is **never** `light`/Haiku — that tier is too
+  mid model elsewhere (Gemini Flash, GPT Sol). It is **never** `light`/Haiku — that tier is too
   weak to build with. The floor for implementation is balanced.
 - The tier is chosen at **onboarding** (`init`, Step 4): balanced (default) or heavy. It is stored
   in `.rsc/developer.json` and the installer writes the per-target agent file with the resolved
