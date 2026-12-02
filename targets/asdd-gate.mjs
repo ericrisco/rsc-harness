@@ -295,7 +295,8 @@ function panelSize(root, slugs, stillValid = () => true) {
   } catch {
     return 0;
   }
-  let best = 0;
+  const sizes = new Map();
+  const recoveries = new Map();
   for (const line of text.split('\n')) {
     let e;
     try {
@@ -303,28 +304,23 @@ function panelSize(root, slugs, stillValid = () => true) {
     } catch {
       continue;
     }
-    if (
-      e?.type !== 'panel' ||
-      typeof e.task !== 'string' ||
-      !Array.isArray(e.lenses)
-    )
+    if (typeof e?.task !== 'string') continue;
+    if (!slugs.some(s => e.task.toLowerCase().replace(/_/g, '-').startsWith(`${s.toLowerCase().replace(/_/g, '-')}/`))) continue;
+    if (e.type === 'recovery') {
+      // The owner's escalation retires the original panel even if later commits only touch docs.
+      sizes.delete(e.task);
+      recoveries.set(e.task, e.finding);
       continue;
-    if (
-      !slugs.some((s) =>
-        e.task
-          .toLowerCase()
-          .replace(/_/g, '-')
-          .startsWith(`${s.toLowerCase().replace(/_/g, '-')}/`),
-      )
-    )
-      continue;
-    if (!stillValid(e.sha)) continue;
-    best = Math.max(
-      best,
-      new Set(e.lenses.map((l) => String(l).toLowerCase())).size,
-    );
+    }
+    const authorized = recoveries.has(e.task);
+    const accepted = authorized
+      ? e.type === 'recovery-result' && e.finding === recoveries.get(e.task) && e.result === 'passed' && e.state === 'resolved'
+      : e.type === 'panel';
+    if (!accepted || !Array.isArray(e.lenses) || !stillValid(e.sha)) continue;
+    const size = new Set(e.lenses.map(l => String(l).toLowerCase())).size;
+    sizes.set(e.task, Math.max(sizes.get(e.task) || 0, size));
   }
-  return best;
+  return Math.max(0, ...sizes.values());
 }
 
 // A linked checkout owns its spec and ledger, just as the review CLI owns its HEAD.
@@ -463,6 +459,7 @@ export function branchCheck(
       'the commit it was recorded on: code committed after it needs the panel again (the record is self-attested, like the sello). ' +
       `Recover: run the ${required} fresh-context refuters (correctness, security, tests) on the branch, then record it — ` +
       `\`npx @ericrisco/rsc review ledger panel ${slugs[0]}/closing --lenses correctness,security,tests${repoFlag}\` (run from ${evidence === repo ? 'the repository' : 'the workspace root'}) — and push again. ` +
+      'For a confirmed blocker parked after round three, the owner can authorize one review on the original task with review ledger recover and recovery-result. ' +
       'To turn this gate off for the project: create `.rsc/.no-asdd-gate`.'
     );
   }

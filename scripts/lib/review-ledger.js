@@ -6,10 +6,10 @@
 // that only lives in a skill's prose is the decorative gate (P2), so the three live here.
 // Spec: 02-DOCS/wiki/sdd/specs/asdd-v4.md.
 //
-// One JSONL file, append-only: `finding`, `outcome` and `round` entries. It sits under .rsc/ and is
+// One JSONL file, append-only: findings, outcomes, ordinary reviews and exceptional decisions. It sits under .rsc/ and is
 // excluded from the sello's candidate like every other journal the harness writes (targets/sello.mjs).
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { criterionRefs } from './review-findings.js';
@@ -67,8 +67,47 @@ export function readLedger(root) {
 }
 
 function append(root, entries) {
-  mkdirSync(join(root, '.rsc'), { recursive: true });
-  appendFileSync(join(root, LEDGER_PATH), entries.map((e) => `${JSON.stringify(e)}\n`).join(''));
+  const fd = openSync(join(root, LEDGER_PATH), 'a+');
+  try {
+    // A killed writer may have left a partial final JSON line. Preserve those bytes and
+    // start the next event on its own line, so readLedger can still replay the next write.
+    const size = fstatSync(fd).size;
+    const last = Buffer.alloc(1);
+    if (size && readSync(fd, last, 0, 1, size - 1) && last[0] !== 10) appendFileSync(fd, '\n');
+    appendFileSync(fd, entries.map((e) => `${JSON.stringify(e)}\n`).join(''));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// Serialize read/check/append across CLI processes. A second writer must see the first
+// writer's decision before assigning ids, spending a review or closing its blocker.
+function ledgerMutation(fn) {
+  return (root, ...args) => {
+    mkdirSync(join(root, '.rsc'), { recursive: true });
+    const lock = join(root, '.rsc', 'review-ledger.lock');
+    const deadline = Date.now() + 3000;
+    for (;;) {
+      try { closeSync(openSync(lock, 'wx')); break; }
+      catch (err) {
+        if (err.code !== 'EEXIST') throw err;
+        if (Date.now() >= deadline) throw new Error(`Review ledger is busy. Retry when the writer finishes. If it crashed, remove its stale lock at ${lock}.`);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      }
+    }
+    try { return fn(root, ...args); }
+    finally { unlinkSync(lock); }
+  };
+}
+
+// A recovery verdict owns its finding's outcome in the same JSON line. A partial write
+// cannot close the blocker without its evidence or spend the approval without its outcome.
+function outcomeEntries(ledger) {
+  return ledger.flatMap(e => {
+    if (e.type === 'outcome') return [e];
+    if (e.type === 'recovery-result') return [{ id: e.finding, outcome: e.outcome }];
+    return [];
+  });
 }
 
 // A panel completes an explicit round, or starts one when an older caller omitted `round`.
@@ -125,20 +164,24 @@ export function criterionSignals(ledger) {
 }
 
 function convergenceMessage(task) {
-  return `rsc: task "${task}" has had ${MAX_ROUNDS} review rounds and has not converged. Stop fixing line by line: rethink the approach, review the spec criterion and its demonstration method, or park the task in the decision queue (02-DOCS/wiki/sdd/progress/<slug>.md, "## Decision queue") and continue with independent tasks.`;
+  return `rsc: task "${task}" has had ${MAX_ROUNDS} review rounds and has not converged. Stop fixing line by line: rethink the approach, review the spec criterion and its demonstration method, or park the task in the decision queue (02-DOCS/wiki/sdd/progress/<slug>.md, "## Decision queue") and continue with independent tasks. For a confirmed final-round blocker, its owner can authorize one focused validation with review ledger recover.`;
 }
 
 // → [{id, status: 'new'|'repeat', repeatOf?, ...finding}]. A repeat is recorded too (it is the noise
 // being measured) but points at the original, and the caller must not raise it again.
-export function record(root, rawFindings, { task = '', now = new Date().toISOString() } = {}) {
+export const record = ledgerMutation(function (root, rawFindings, { task = '', now = new Date().toISOString() } = {}) {
   const ledger = readLedger(root);
   const budget = reviewBudget(ledger, task);
   // An explicit round is the context for the entire review, before AND after its panel. The
   // implement protocol records the panel first, while other callers consolidate findings first.
+  const inRecovery = ledger.some(e => e.type === 'recovery' && e.task === task);
   const reviewRound = budget.explicit ? budget.count : 0;
   // A finding closed as fixed that shows up again is a regression, not noise: it is raised anew.
-  const fixed = new Set(ledger.filter((e) => e.type === 'outcome' && e.outcome === 'fixed').map((e) => e.id));
+  const fixed = new Set(outcomeEntries(ledger).filter((e) => e.outcome === 'fixed').map((e) => e.id));
   const seen = ledger.filter((e) => e.type === 'finding' && !e.repeatOf && !fixed.has(e.id));
+  let roundRef = QUALIFIED_TASK.test(task) ? { round_pending: true } : {};
+  if (reviewRound) roundRef = { round: reviewRound };
+  if (inRecovery) roundRef = { recovery: true };
   let n = ledger.filter((e) => e.type === 'finding').length;
   const out = [];
   for (const raw of rawFindings) {
@@ -146,9 +189,6 @@ export function record(root, rawFindings, { task = '', now = new Date().toISOStr
     const f = normalize(raw);
     n += 1;
     const original = seen.find((s) => sameClaim(s, f));
-    // Without an explicit active round, these new findings belong to the next panel. Bind them
-    // only when that panel succeeds; old findings without this marker remain ambiguous.
-    const roundRef = reviewRound ? { round: reviewRound } : (QUALIFIED_TASK.test(task) ? { round_pending: true } : {});
     const entry = { type: 'finding', id: `L${n}`, task, at: now, ...f, ...roundRef, ...(original ? { repeatOf: original.id } : {}) };
     if (!original) seen.push(entry);
     out.push(entry);
@@ -157,25 +197,29 @@ export function record(root, rawFindings, { task = '', now = new Date().toISOStr
   const signals = criterionSignals([...ledger, ...out]);
   return out.map((e) => ({ ...e, status: e.repeatOf ? 'repeat' : 'new',
     advisories: signals.filter((s) => s.findings.includes(e.id)) }));
-}
+});
 
-export function outcome(root, id, value, { now = new Date().toISOString() } = {}) {
+export const outcome = ledgerMutation(function (root, id, value, { now = new Date().toISOString() } = {}) {
   if (!OUTCOMES.includes(value)) {
     return { ok: false, message: `rsc: unknown outcome "${value}". Use one of: ${OUTCOMES.join(', ')}.` };
   }
-  if (!readLedger(root).some((e) => e.type === 'finding' && e.id === id)) {
+  const ledger = readLedger(root);
+  if (ledger.some(e => e.type === 'recovery' && e.finding === id)) {
+    return { ok: false, message: `rsc: the independent recovery-result owns the outcome for ${id}. See its decision queue entry.` };
+  }
+  if (!ledger.some((e) => e.type === 'finding' && e.id === id)) {
     return { ok: false, message: `rsc: no finding "${id}" in ${LEDGER_PATH}. Run \`npx @ericrisco/rsc review ledger stats\` to see the recorded ids.` };
   }
   append(root, [{ type: 'outcome', id, outcome: value, at: now }]);
   return { ok: true, message: `${id}: ${value}` };
-}
+});
 
 // Counts one more review round for a task. The fourth is refused, with the way out in the message
 // (P6): rethink the approach, or park the task in the decision queue and go on with independent work.
 // The task is qualified by its spec (`<slug>/T001`): every plan numbers its tasks from T001, and a
 // bare id would let one feature inherit another's rounds and park work never reviewed.
 export const QUALIFIED_TASK = /^[^/\s]+\/[^/\s]+$/;
-export function round(root, task, { now = new Date().toISOString() } = {}) {
+export const round = ledgerMutation(function (root, task, { now = new Date().toISOString() } = {}) {
   if (!QUALIFIED_TASK.test(task)) {
     return { ok: false, round: 0, message: `rsc: qualify the task with its spec slug, e.g. \`review ledger round <slug>/${task || 'T001'}\` — task ids repeat across plans.` };
   }
@@ -189,24 +233,9 @@ export function round(root, task, { now = new Date().toISOString() } = {}) {
   }
   append(root, [{ type: 'round', task, n, at: now }]);
   return { ok: true, round: n, message: [`task "${task}": review round ${n} of ${MAX_ROUNDS}`, ...criterionSignals(ledger).filter((s) => s.task === task).map((s) => s.message)].join('\n') };
-}
+});
 
-// Records that a review panel ran on a task: which lenses, distinct. Self-attested, like the sello's
-// approve — it binds the claim to a task, it does not prove the review was good. The ship guard reads
-// it: a tier-2 branch does not leave the machine without a panel of the required size on its spec.
-// `repo` names the reviewed checkout when it is not the ledger's own repository: a child repo or its
-// worktree supervised by a workspace keeps its evidence in the workspace, but the commit reviewed is
-// the child's, and that is the commit the push gate checks the panel against.
-export function panel(root, task, lenses, { now = new Date().toISOString(), repo = root } = {}) {
-  if (!QUALIFIED_TASK.test(task)) {
-    return { ok: false, message: `rsc: qualify the task with its spec slug, e.g. \`review ledger panel <slug>/closing --lenses correctness,security,tests\`.` };
-  }
-  const list = [...new Set(String(lenses || '').split(',').map((l) => l.trim().toLowerCase()).filter(Boolean))];
-  if (!list.length) return { ok: false, message: 'rsc: name the lenses that ran: --lenses correctness,security,tests' };
-  const ledger = readLedger(root);
-  const budget = reviewBudget(ledger, task);
-  const n = budget.count + (!budget.count || budget.panelled ? 1 : 0);
-  if (n > MAX_ROUNDS) return { ok: false, message: convergenceMessage(task) };
+function reviewedCommit(root, repo) {
   // Bound to the commit reviewed: code committed after it is code no panel has seen.
   const r = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true });
   const sha = r.status === 0 ? r.stdout.trim() : null;
@@ -218,20 +247,127 @@ export function panel(root, task, lenses, { now = new Date().toISOString(), repo
       return { ok: false, message: `rsc: --repo ${repo} is not the top of a git checkout with a commit; name the repository the panel reviewed.` };
     }
   }
+  return { ok: true, sha };
+}
+
+function lensList(lenses) {
+  return [...new Set(String(lenses || '').split(',').map((l) => l.trim().toLowerCase()).filter(Boolean))];
+}
+
+// Records that a review panel ran on a task: which lenses, distinct. Self-attested, like the sello's
+// approve — it binds the claim to a task, it does not prove the review was good. The ship guard reads
+// it: a tier-2 branch does not leave the machine without a panel of the required size on its spec.
+// `repo` names the reviewed checkout when it is not the ledger's own repository: a child repo or its
+// worktree supervised by a workspace keeps its evidence in the workspace, but the commit reviewed is
+// the child's, and that is the commit the push gate checks the panel against.
+export const panel = ledgerMutation(function (root, task, lenses, { now = new Date().toISOString(), repo = root } = {}) {
+  if (!QUALIFIED_TASK.test(task)) {
+    return { ok: false, message: `rsc: qualify the task with its spec slug, e.g. \`review ledger panel <slug>/closing --lenses correctness,security,tests\`.` };
+  }
+  const list = lensList(lenses);
+  if (!list.length) return { ok: false, message: 'rsc: name the lenses that ran: --lenses correctness,security,tests' };
+  const ledger = readLedger(root);
+  const budget = reviewBudget(ledger, task);
+  const n = budget.count + (!budget.count || budget.panelled ? 1 : 0);
+  if (n > MAX_ROUNDS || ledger.some(e => e.type === 'recovery' && e.task === task)) return { ok: false, message: convergenceMessage(task) };
+  const reviewed = reviewedCommit(root, repo);
+  if (!reviewed.ok) return reviewed;
+  const { sha } = reviewed;
   const assigned = panelAssignments(ledger);
   const finding_ids = ledger.filter((e) => e.type === 'finding' && e.task === task && e.round_pending
     && !assigned.has(JSON.stringify([task, e.id]))).map((e) => e.id);
   const entry = { type: 'panel', task, round: n, finding_ids, lenses: list, sha, at: now };
   append(root, [entry]);
   return { ok: true, message: [`task "${task}": panel of ${list.length} recorded (${list.join(', ')})${sha ? ` on ${sha.slice(0, 7)}` : ''}; review round ${n} of ${MAX_ROUNDS}`, ...criterionSignals([...ledger, entry]).filter((s) => s.task === task).map((s) => s.message)].join('\n') };
-}
+});
+
+// Approval and validation are separate attestations. Neither consumes an ordinary round.
+// The task stays in the decision queue until the human closes it with the successful result.
+export const recover = ledgerMutation(function (root, task, { finding, approvedBy, reason, scope, confirmation, repo }) {
+  if (!QUALIFIED_TASK.test(task) || ![finding, approvedBy, reason, scope, confirmation].every(text)) {
+    return { ok: false, message: 'rsc: recover needs a qualified task, --finding, --approved-by, --reason, --scope and --confirmation (the proof that confirmed the blocker).' };
+  }
+  const ledger = readLedger(root);
+  const history = ledger.filter(e => e.task === task);
+  if (history.some(e => e.type === 'recovery')) {
+    return { ok: false, message: `rsc: the one exceptional review for ${task} has already been authorized.` };
+  }
+  const budget = reviewBudget(history, task);
+  if (budget.count !== MAX_ROUNDS) return { ok: false, message: `rsc: recovery requires exactly ${MAX_ROUNDS} ordinary rounds.` };
+  const blocker = history.find(e => e.type === 'finding' && e.id === finding && !e.repeatOf && e.severity === 'blocker');
+  const last = ledger.filter(e => e.type === 'outcome' && e.id === finding).at(-1);
+  const assigned = panelAssignments(history);
+  const inFinalRound = history.some(e => e.type === 'finding' && (e.id === finding || e.repeatOf === finding)
+    && (e.round ?? assigned.get(JSON.stringify([task, e.id]))) === MAX_ROUNDS);
+  if (!blocker || !inFinalRound || last?.outcome !== 'parked') {
+    return { ok: false, message: `rsc: name an original, currently parked blocker of ${task} observed in its final round.` };
+  }
+  const panel = history.filter(e => e.type === 'panel').at(-1);
+  let base = budget.panelled ? panel?.sha : null;
+  if (repo || !base) {
+    // Tier 1 may have recorded only rounds, or a panel only in an earlier round. Capture
+    // its checkout before the authorized fix when the final round supplies no commit.
+    const checkout = repo || root;
+    const reviewed = reviewedCommit(root, checkout);
+    if (!reviewed.ok) return reviewed;
+    if (base && spawnSync('git', ['-C', checkout, 'merge-base', '--is-ancestor', base, reviewed.sha], { windowsHide: true }).status !== 0) {
+      return { ok: false, message: 'rsc: --repo must name the checkout of the original reviewed commit.' };
+    }
+    base ??= reviewed.sha;
+  }
+  if (!base) return { ok: false, message: 'rsc: recovery needs the original commit. Name its checkout with --repo.' };
+  append(root, [{ type: 'recovery', task, finding, base, approved_by: approvedBy, reason, scope, confirmation, at: new Date().toISOString() }]);
+  return { ok: true, message: `Authorized one independent validation for ${task}, finding ${finding}. Record its evidence with review ledger recovery-result.` };
+});
+
+export const recoveryResult = ledgerMutation(function (root, task, { candidate, reviewer, evidence, result, lenses, repo = root }) {
+  const ledger = readLedger(root);
+  const history = ledger.filter(e => e.task === task);
+  const approval = history.find(e => e.type === 'recovery');
+  if (!approval || history.some(e => e.type === 'recovery-result')) {
+    return { ok: false, message: `rsc: ${task} has no unused, owner-authorized exceptional review.` };
+  }
+  const list = lensList(lenses);
+  if (![candidate, reviewer, evidence].every(text) || !list.length || !['passed', 'blocked'].includes(result)) {
+    return { ok: false, message: 'rsc: provide --candidate <reviewed commit SHA>, --independent-reviewer, --lenses, --evidence and --result passed|blocked.' };
+  }
+  const lastPanel = history.filter(e => e.type === 'panel').at(-1);
+  const missing = (lastPanel?.lenses || []).filter(l => !list.includes(l));
+  if (missing.length) return { ok: false, message: `rsc: recovery needs the previous panel's lenses: ${missing.join(', ')}.` };
+  const reviewed = reviewedCommit(root, repo);
+  if (!reviewed.ok) return reviewed;
+  if (candidate !== reviewed.sha || candidate === approval.base) {
+    return { ok: false, message: 'rsc: --candidate must be the full reviewed HEAD of the corrected checkout. Use --repo when reviewing a child checkout.' };
+  }
+  const ancestry = spawnSync('git', ['-C', repo, 'merge-base', '--is-ancestor', approval.base, candidate], { windowsHide: true });
+  if (ancestry.status !== 0) {
+    return { ok: false, message: 'rsc: commit the correction on the original reviewed history and use --repo for its checkout.' };
+  }
+  const { finding } = approval;
+  const at = new Date().toISOString();
+  const outcome = result === 'passed' ? 'fixed' : 'parked';
+  const outcomes = new Map(outcomeEntries(ledger).map(e => [e.id, e.outcome]));
+  outcomes.set(finding, outcome);
+  const remaining = new Set();
+  for (const entry of history) {
+    if (entry.type !== 'finding' || entry.severity !== 'blocker') continue;
+    const id = entry.repeatOf || entry.id;
+    const latest = outcomes.get(entry.id) || outcomes.get(id);
+    if (!latest || latest === 'parked') remaining.add(id);
+  }
+  const state = remaining.size ? 'parked' : 'resolved';
+  append(root, [{ type: 'recovery-result', task, finding, result, outcome, state, remaining: [...remaining], reviewer, evidence, lenses: list, sha: candidate, at }]);
+  return remaining.size
+    ? { ok: false, message: `Independent review recorded; ${task} remains parked (${[...remaining].join(', ')}). Replan in the decision queue.` }
+    : { ok: true, message: `Independent review passed for ${task} on ${candidate}; the owner can close its original decision queue entry.` };
+});
 
 export function stats(root) {
   const ledger = readLedger(root);
   const findings = ledger.filter((e) => e.type === 'finding');
   const originals = findings.filter((f) => !f.repeatOf);
   const last = new Map();
-  for (const e of ledger) if (e.type === 'outcome') last.set(e.id, e.outcome);
+  for (const e of outcomeEntries(ledger)) last.set(e.id, e.outcome);
   const outcomes = Object.fromEntries([...OUTCOMES, 'open'].map((k) => [k, 0]));
   for (const f of originals) outcomes[last.get(f.id) || 'open'] += 1;
   // Parked is undecided: a human holds it. Counting it as closed would understate the false rate.

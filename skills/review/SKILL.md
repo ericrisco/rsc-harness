@@ -237,7 +237,7 @@ A review loop that never converges is worse than none: without a cap, fix and re
 Five rules, enforced by `npx @ericrisco/rsc review ledger` (`.rsc/review-ledger.jsonl`) rather
 than by memory:
 
-1. **Max 3 rounds per task.** Call `review ledger round <slug>/<task>` before **every** review of
+1. **Max 3 ordinary rounds per task.** Call `review ledger round <slug>/<task>` before **every ordinary** review of
    the task, the first included: round 1 is the task's first review, not its first fix. It exits
    non-zero on the 4th. That is not "try harder": rethink the approach, or park the task in the
    decision queue (a `blocking` entry) and continue with independent work.
@@ -270,6 +270,12 @@ than by memory:
 — `parked` when the finding's task went to the decision queue (neither fixed nor dismissed; a human
 decides). `review ledger stats` then shows totals per outcome, the false rate and mean rounds per
 task — the only way to tell whether a change to the reviewer made it better or worse.
+
+#### Exceptional recovery on the original task
+
+Park a confirmed round-three blocker in the decision queue. The owner may authorize one focused
+correction and independent regression review on that task. Follow the [recovery procedure](references/exceptional-recovery.md)
+to record the decision and verdict. A failed review or remaining blocker keeps the task parked.
 
 The ledger is **local**: it lives in `.rsc/` and is never committed, so it does not travel between
 machines or clones. What lasts is what you write from it — review-evals cases and rules (below).

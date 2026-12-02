@@ -108,7 +108,7 @@ task's risk forecast. **The agent never picks or argues down its own tier.**
 
 ### c) Review scaled by tier — fresh context
 
-Tier 1 or 2: first call `npx @ericrisco/rsc review ledger round <slug>/<task>` — before **every**
+Tier 1 or 2: first call `npx @ericrisco/rsc review ledger round <slug>/<task>` — before **every ordinary**
 review of the task, this first one included. Round 1 is the task's first review, not its first fix.
 
 | Tier | Review |
@@ -148,9 +148,9 @@ These are `verify`'s per-task mode (`../verify/SKILL.md`):
 
 A control that did not run is reported as **not run**, never as passed — and the task is not done.
 
-### f) Fix loop — at most 3 rounds
+### f) Fix loop — at most 3 ordinary rounds
 
-Each re-review opens with another `review ledger round <slug>/<task>` (step c). It exits non-zero
+Each ordinary re-review opens with another `review ledger round <slug>/<task>` (step c). It exits non-zero
 on the 4th round with the action to take; obey it (step g).
 
 Follow [criterion evidence and rounds](references/per-task-review.md#criterion-evidence-and-rounds) for panel accounting, criterion/lens metadata and advisory handling.
@@ -166,13 +166,13 @@ Follow [criterion evidence and rounds](references/per-task-review.md#criterion-e
 | Trivial, or no business weight | Fix it and record it in `decisions.md` with the task id |
 | Tier 2, contradicts a decision in `decisions.md`, or no convergence in 3 rounds | Park the task in the **decision queue** (`blocking`) and continue with independent tasks |
 
-The **decision queue** is a `## Decision queue` section in `02-DOCS/wiki/sdd/progress/<slug>.md`, one
-entry per item: its kind, task id, tier, the question, the options, your recommendation, the
-evidence path. **Kind is `blocking` or `review-after`.** Tier 2, a contradiction with a recorded
-decision and no convergence are `blocking`: the task is parked, its dependents wait, and the branch
-cannot merge itself. An assumption you took so work could continue is `review-after`: nothing waits
-and it does not stop a self-merge — the human reads it afterwards. Only a human closes an entry —
-an agent's approval never counts as human.
+Record each item under `## Decision queue` in `02-DOCS/wiki/sdd/progress/<slug>.md` with its kind,
+task id, tier, question, options, recommendation and evidence path. A `blocking` item parks the task
+and its dependents and prevents self-merge. Use it for tier 2, a contradiction with a recorded decision
+or failure to converge. A `review-after` item records an assumption for later human review and allows
+work and self-merge to continue. Only a human closes either kind of entry.
+
+For a confirmed round-three blocker, the owner can authorize [one focused correction and independent validation](../review/references/exceptional-recovery.md). Keep the original task parked until the owner closes the blocking entry on a successful result.
 
 Then append the progress entry and show the checkpoint (below).
 
@@ -351,7 +351,7 @@ outranks the plan, and the plan outranks your in-the-moment preference.
 ```text
 - [ ] a) RED for the right reason → GREEN → REFACTOR; committed as one unit (authorship = the configured git user, no AI attribution)
 - [ ] b) `rsc risk` on the task diff; tier recorded
-- [ ] c) `review ledger round <slug>/<task>` before each review (≤ 3); by tier, fresh context, no pre-judging
+- [ ] c) `review ledger round <slug>/<task>` before each ordinary review (≤ 3); by tier, fresh context, no pre-judging
 - [ ] d) `review consolidate` + `finding-verifier`; `review ledger record`; outcomes closed
 - [ ] e) tests, build, security, traceability — each passed or **not run**
 - [ ] f) re-review only the new diff; class fixed, no repeats

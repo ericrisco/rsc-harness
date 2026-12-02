@@ -44,7 +44,7 @@ export { readPolicy, mergePolicyConfig, policyRoot, changeDetails } from './risk
 // with no switch to stop it, so leaving it out made the lockout permanent.
 export const SELLO_STATE_PATHS = [
   '.rsc/sello.json', '.rsc/sello-config.json', '.rsc/sello-findings.md', '.rsc/sello-log.jsonl',
-  '.rsc/automation-gaps.md', '.rsc/review-ledger.jsonl',
+  '.rsc/automation-gaps.md', '.rsc/review-ledger.jsonl', '.rsc/review-ledger.lock',
 ];
 
 // Worktrees nested inside the project (the assistant's native `.claude/worktrees/`, rsc's own

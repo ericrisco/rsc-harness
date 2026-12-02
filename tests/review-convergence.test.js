@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from './helpers/scratch.js';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import * as L from '../scripts/lib/review-ledger.js';
 import { consolidate } from '../scripts/lib/review-findings.js';
 
@@ -226,4 +226,163 @@ test('a panel does not split findings within an explicit round; a later implicit
   L.panel(root, task, 'tests');
   assert.deepEqual(L.stats(root).criterionSignals[0].rounds, [1, 3]);
   assert.equal(L.stats(root).meanRounds, 3);
+});
+
+const approval = ['--finding', 'L1', '--approved-by', 'Project owner', '--reason', 'The regression is isolated',
+  '--scope', 'Retry after a transaction timeout', '--confirmation', 'Integration test reproduced the duplicate row'];
+const validation = ['--independent-reviewer', 'Fresh reviewer', '--evidence', 'Integration retry: 1 row, 2 calls',
+  '--lenses', 'correctness,security,tests'];
+
+function recoveryFixture({ implicit = false, sibling = false } = {}) {
+  const root = repo();
+  const git = (...args) => {
+    const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '-qb', 'main');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  const commit = (body) => {
+    writeFileSync(join(root, 'retry.js'), body);
+    git('add', 'retry.js');
+    git('commit', '-qm', body);
+    return git('rev-parse', 'HEAD');
+  };
+  const before = commit('old candidate');
+  for (let i = 1; i <= 3; i++) {
+    if (!implicit) assert.equal(L.round(root, task).ok, true);
+    if (i === 3) {
+      const list = [finding(0, { severity: 'blocker' })];
+      if (sibling) list.push(finding(1, { severity: 'blocker' }));
+      L.record(root, list, { task });
+    }
+    assert.equal(L.panel(root, task, 'correctness,security,tests').ok, true);
+  }
+  assert.equal(L.outcome(root, 'L1', 'parked').ok, true);
+  const candidate = commit('focused correction');
+  const result = (...args) => run(root, 'recovery-result', task, '--candidate', candidate, ...args);
+  return { root, result, before, candidate };
+}
+
+test('one owner-authorized review preserves the three ordinary rounds and closes the original parked blocker', () => {
+  const { root, result, candidate } = recoveryFixture({ implicit: true });
+  const original = readFileSync(join(root, L.LEDGER_PATH), 'utf8');
+  assert.equal(run(root, 'round', task).status, 1);
+  assert.equal(run(root, 'panel', task, '--lenses', 'tests').status, 1);
+  assert.equal(result('--result', 'passed', ...validation).status, 1, 'owner must authorize first');
+  assert.equal(run(root, 'recover', task, ...approval, '--repo', 'missing').status, 1, 'invalid explicit checkout cannot spend authorization');
+  const authorized = run(root, 'recover', task, ...approval);
+  assert.equal(authorized.status, 0, authorized.stdout + authorized.stderr);
+  assert.equal(run(root, 'recover', task, ...approval).status, 1);
+  assert.equal(result('--result', 'passed', '--lenses', 'tests').status, 1);
+  assert.equal(run(root, 'outcome', 'L1', 'fixed').status, 1, 'independent result completes the authorized review');
+  const checked = result('--result', 'passed', ...validation);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const bytes = readFileSync(join(root, L.LEDGER_PATH), 'utf8');
+  assert.ok(bytes.startsWith(original));
+  const [decision, verdict] = L.readLedger(root).filter(e => e.type.startsWith('recovery'));
+  assert.equal(decision.approved_by, 'Project owner');
+  assert.equal(decision.finding, 'L1');
+  assert.equal(decision.reason, approval[5]);
+  assert.equal(decision.scope, approval[7]);
+  assert.equal(decision.confirmation, approval[9]);
+  assert.equal(verdict.reviewer, validation[1]);
+  assert.equal(verdict.evidence, validation[3]);
+  assert.equal(verdict.sha, candidate);
+  assert.equal(verdict.result, 'passed');
+  assert.equal(verdict.state, 'resolved');
+  assert.equal(L.stats(root).outcomes.fixed, 1);
+  assert.equal(L.stats(root).meanRounds, 3);
+  assert.equal(run(root, 'round', task).status, 1);
+  assert.equal(run(root, 'recover', task, ...approval).status, 1);
+  assert.equal(result('--result', 'passed', ...validation).status, 1);
+  assert.equal(readFileSync(join(root, L.LEDGER_PATH), 'utf8'), bytes);
+});
+
+test('recovery rejects the wrong task, finding, round, severity and incomplete human decisions', () => {
+  const { root } = recoveryFixture();
+  L.record(root, [finding(1, { severity: 'nit' })], { task });
+  L.outcome(root, 'L2', 'parked');
+  const other = 'another/T1';
+  L.round(root, other);
+  L.record(root, [finding(2, { severity: 'blocker' })], { task: other });
+  L.outcome(root, 'L3', 'parked');
+  assert.equal(run(root, 'recover', other, '--finding', 'L3', ...approval.slice(2)).status, 1);
+  L.round(root, other); L.round(root, other);
+  for (const [key, flags] of [[other, approval], [other, ['--finding', 'L3', ...approval.slice(2)]],
+    [task, ['--finding', 'L2', ...approval.slice(2)]], [task, approval.slice(0, -2)],
+    [task, approval.filter((v) => v !== 'Project owner')]]) {
+    assert.equal(run(root, 'recover', key, ...flags).status, 1, flags.join(' '));
+  }
+  L.outcome(root, 'L1', 'fixed');
+  assert.equal(run(root, 'recover', task, ...approval).status, 1, 'latest outcome must be parked');
+  assert.equal(L.readLedger(root).some(e => e.type.startsWith('recovery')), false);
+});
+
+test('failed validation or another unresolved blocker leaves the task parked and spends its one review', () => {
+  for (const desired of ['blocked', 'passed']) {
+    const { root, result, before } = recoveryFixture({ sibling: true });
+    assert.equal(run(root, 'recover', task, ...approval).status, 0);
+    const older = run(root, 'recovery-result', task, '--candidate', before, '--result', desired, ...validation);
+    assert.equal(older.status, 1, 'stale candidate cannot consume the review');
+    assert.equal(result('--result', desired, ...validation, '--repo', 'missing').status, 1);
+    const done = result('--result', desired, ...validation);
+    assert.match(done.stdout, /parked/i);
+    assert.equal(done.status, 1);
+    const verdict = L.readLedger(root).find(e => e.type === 'recovery-result');
+    assert.equal(verdict.state, 'parked');
+    assert.equal(verdict.result, desired);
+    assert.equal(L.stats(root).outcomes.fixed, desired === 'passed' ? 1 : 0);
+    assert.equal(result('--result', 'passed', ...validation).status, 1);
+    assert.equal(run(root, 'recover', task, ...approval).status, 1);
+  }
+});
+
+
+test('concurrent authorizations and verdicts write one decision and one independent result', async () => {
+  const { root, candidate } = recoveryFixture();
+  const race = async (...args) => {
+    const start = () => new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [CLI, 'review', 'ledger', ...args], { cwd: root, stdio: 'ignore' });
+      child.on('error', reject);
+      child.on('close', resolve);
+    });
+    assert.deepEqual((await Promise.all([start(), start()])).sort(), [0, 1]);
+  };
+  await race('recover', task, ...approval);
+  await race('recovery-result', task, '--candidate', candidate, '--result', 'passed', ...validation);
+  const events = L.readLedger(root);
+  assert.equal(events.filter(e => e.type === 'recovery').length, 1);
+  assert.equal(events.filter(e => e.type === 'recovery-result').length, 1);
+  assert.equal(events.filter(e => e.type === 'recovery-result' && e.outcome === 'fixed').length, 1);
+});
+
+test('tier 1 without a prior panel binds approval to the checkout before the correction', () => {
+  const { root, candidate } = recoveryFixture();
+  const log = join(root, L.LEDGER_PATH);
+  const tierOne = L.readLedger(root).filter(e => e.type !== 'panel');
+  writeFileSync(log, tierOne.map(JSON.stringify).join('\n') + '\n');
+  assert.equal(run(root, 'recover', task, ...approval).status, 0);
+  const verify = sha => run(root, 'recovery-result', task, '--candidate', sha, '--result', 'passed',
+    '--independent-reviewer', 'Fresh reviewer', '--lenses', 'correctness', '--evidence', 'Retry passed');
+  assert.equal(verify(candidate).status, 1, 'unchanged approval HEAD is not a corrected candidate');
+  writeFileSync(join(root, 'retry.js'), 'reviewed fix');
+  assert.equal(spawnSync('git', ['-C', root, 'commit', '-qam', 'fix']).status, 0);
+  const head = spawnSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  assert.equal(verify(head).status, 0);
+});
+
+
+test('a torn final line can be followed by one complete recovery verdict without losing history', () => {
+  const { root, result } = recoveryFixture();
+  assert.equal(run(root, 'recover', task, ...approval).status, 0);
+  const journal = join(root, L.LEDGER_PATH);
+  appendFileSync(journal, '{"type":"recovery-result","sta');
+  const prefix = readFileSync(journal, 'utf8');
+  const finished = result('--result', 'passed', ...validation);
+  assert.equal(finished.status, 0, finished.stdout + finished.stderr);
+  assert.ok(readFileSync(journal, 'utf8').startsWith(prefix));
+  assert.equal(L.readLedger(root).filter(e => e.type === 'recovery-result').length, 1);
+  assert.equal(L.stats(root).outcomes.fixed, 1);
 });
