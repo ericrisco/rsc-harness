@@ -28,6 +28,14 @@ test('Codex profiles inherit the project model and omit generic tool names', () 
   }
 });
 
+test('Codex renders a supported model for each default developer tier', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'codex-defaults-'));
+  for (const [tier, model] of [['balanced', 'gpt-6.2-sol'], ['heavy', 'gpt-6.2-astra']]) {
+    writeAgents('codex', cwd, tier, ['developer']);
+    assert.equal(TOML.parse(read(agentPath('codex', cwd, 'developer'))).model, model);
+  }
+});
+
 test('a pre-4.1.11 profile without its digest upgrades, and a user edit survives', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'codex-upgrade-'));
   const dir = join(cwd, '.codex', 'agents');

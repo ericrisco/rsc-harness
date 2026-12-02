@@ -23,13 +23,14 @@ import {
 const TIER_MODEL = {
   anthropic: { balanced: 'claude-sonnet-5-5', heavy: 'claude-opus-5-5' },
   google: { balanced: 'gemini-2.5-flash', heavy: 'gemini-2.5-pro' },
-  openai: { balanced: 'gpt-5.1-mini', heavy: 'gpt-5.1' },
+  openai: { balanced: 'gpt-6.2-sol', heavy: 'gpt-6.2-astra' },
 };
 
-// The Anthropic ids earlier releases wrote into agent files. Never rendered for a new file: they only
+// The ids earlier releases wrote into agent files. Never rendered for a new file: they only
 // let `knownRenderings` recognise a file rsc wrote before the ids moved, so an upgrade replaces it
 // instead of keeping it as the user's.
 const PREVIOUS_TIER_MODEL = {
+  openai: { balanced: 'gpt-5.1-mini', heavy: 'gpt-5.1' },
   anthropic: { balanced: 'claude-sonnet-4-6', heavy: 'claude-opus-4-8' }, // prompt-audit: allow retired-model — recognises agent files written by earlier rsc releases
 };
 
@@ -50,7 +51,7 @@ const AGENT_TARGETS = {
   gemini: { dir: '.gemini/agents', ext: '.md', format: 'md', model: (t) => TIER_MODEL.google[t] },
   copilot: { dir: '.github/agents', ext: '.agent.md', format: 'md', model: (t) => TIER_MODEL.anthropic[t], previousModel: (t) => PREVIOUS_TIER_MODEL.anthropic[t] },
   kiro: { dir: '.kiro/agents', ext: '.json', format: 'json', model: (t) => (t === 'heavy' ? 'claude-opus-4' : 'claude-sonnet-4') }, // prompt-audit: allow retired-model — Kiro's own model names, not Anthropic API ids; change them when Kiro lists newer ones
-  codex: { dir: '.codex/agents', ext: '.toml', format: 'toml', model: (t) => TIER_MODEL.openai[t] },
+  codex: { dir: '.codex/agents', ext: '.toml', format: 'toml', model: (t) => TIER_MODEL.openai[t], previousModel: (t) => PREVIOUS_TIER_MODEL.openai[t] },
 };
 
 export const AGENT_TARGET_IDS = Object.keys(AGENT_TARGETS);
@@ -320,6 +321,7 @@ function knownRenderings(target, cwd, agent) {
     if (target === 'codex' && agent.tools) {
       out.add(renderToml(resolveModel(target, cwd, tier), agent, true));
       out.add(renderToml(spec.model(tier), agent, true));
+      out.add(renderToml(spec.previousModel(tier), agent, true));
     }
     if (target === 'claude') {
       out.add(renderAgent(target, spec, resolveModel(target, cwd, tier), agent, 'list'));
