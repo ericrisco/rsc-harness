@@ -5,7 +5,7 @@ import { detectRepo } from './detect-repo.js';
 import { rank } from './consult.js';
 import { expandRecommends, toOutcomes, hasOutcome } from './lib/recommend.js';
 import { applyInstall, listInstalled, listInstalledAgents, listInstalledCommands, uninstall, syncInstalled, purgeReport, collisions, ownSkillPaths, resetAgents } from './install-apply.js';
-import { isAbsolute, relative, sep } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import {
   stackAgentNames, targetHasAgents, isValidAgentModel, agentModelSetting, targetInheritsByDefault,
   effectiveAgentModel, writeAgentsDetailed, readDeveloperTier, AGENT_MODEL_INHERIT, AGENT_TARGET_IDS,
@@ -1360,6 +1360,8 @@ async function main() {
         'Use: npx @ericrisco/rsc review consolidate [report.md|findings.json ...] [--json] [--window <lines>]',
         '  Without files it reads stdin. Each lens report carries its findings in ```json findings blocks.',
         '     npx @ericrisco/rsc review ledger record <findings.json> [--task <id>] | outcome <id> <fixed|false|intentional|irrelevant|parked> | round <slug>/<task> | panel <slug>/<task> --lenses a,b,c [--repo <reviewed checkout>] | stats [--json]',
+        '     npx @ericrisco/rsc review ledger recover <slug>/<task> --finding <id> --approved-by <owner> --reason <why> --scope <focused correction> --confirmation <blocker proof> [--repo <reviewed checkout>]',
+        '     npx @ericrisco/rsc review ledger recovery-result <slug>/<task> --candidate <full commit SHA> --independent-reviewer <reviewer(s)> --lenses a,b,c --evidence <regression proof> --result passed|blocked [--repo <reviewed checkout>]',
         '  Findings may include criterion and lens; with a qualified --task, recurring criterion objections are reported without dismissing them. round and panel share a three-round budget.',
         '     npx @ericrisco/rsc review escapes [--since <ref>] [--json]',
       ].join('\n');
@@ -1414,6 +1416,23 @@ async function main() {
           const { resolve } = await import('node:path');
           if (flag('repo') === true) return fail('rsc: --repo needs the path of the reviewed checkout, e.g. --repo .worktrees/<branch>');
           const r = L.panel(root, a, str('lenses'), str('repo') ? { repo: resolve(process.cwd(), str('repo')) } : {});
+          if (!r.ok) return fail(r.message);
+          say(r.message);
+          return;
+        }
+        if (sub === 'recover' || sub === 'recovery-result') {
+          if (!a || a.startsWith('--')) return fail(USE);
+          const value = (key) => {
+            const v = str(key);
+            return v && !v.startsWith('--') ? v.trim() : undefined;
+          };
+          if (argv.includes('--repo') && !value('repo')) return fail('rsc: --repo needs the path of the reviewed checkout.');
+          const repo = value('repo') ? resolve(value('repo')) : undefined;
+          const r = sub === 'recover'
+            ? L.recover(root, a, { finding: value('finding'), approvedBy: value('approved-by'), reason: value('reason'),
+              scope: value('scope'), confirmation: value('confirmation'), repo })
+            : L.recoveryResult(root, a, { candidate: value('candidate'), reviewer: value('independent-reviewer'), evidence: value('evidence'),
+              result: value('result'), lenses: value('lenses'), repo });
           if (!r.ok) return fail(r.message);
           say(r.message);
           return;

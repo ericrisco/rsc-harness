@@ -108,7 +108,7 @@ task's risk forecast. **The agent never picks or argues down its own tier.**
 
 ### c) Review scaled by tier — fresh context
 
-Tier 1 or 2: first call `npx @ericrisco/rsc review ledger round <slug>/<task>` — before **every**
+Tier 1 or 2: first call `npx @ericrisco/rsc review ledger round <slug>/<task>` — before **every ordinary**
 review of the task, this first one included. Round 1 is the task's first review, not its first fix.
 
 | Tier | Review |
@@ -148,9 +148,9 @@ These are `verify`'s per-task mode (`../verify/SKILL.md`):
 
 A control that did not run is reported as **not run**, never as passed — and the task is not done.
 
-### f) Fix loop — at most 3 rounds
+### f) Fix loop — at most 3 ordinary rounds
 
-Each re-review opens with another `review ledger round <slug>/<task>` (step c). It exits non-zero
+Each ordinary re-review opens with another `review ledger round <slug>/<task>` (step c). It exits non-zero
 on the 4th round with the action to take; obey it (step g).
 
 Follow [criterion evidence and rounds](references/per-task-review.md#criterion-evidence-and-rounds) for panel accounting, criterion/lens metadata and advisory handling.
@@ -173,6 +173,11 @@ decision and no convergence are `blocking`: the task is parked, its dependents w
 cannot merge itself. An assumption you took so work could continue is `review-after`: nothing waits
 and it does not stop a self-merge — the human reads it afterwards. Only a human closes an entry —
 an agent's approval never counts as human.
+
+For a confirmed blocker observed in round 3, the owner can authorize one focused correction.
+Follow [exceptional recovery on the original task](../review/SKILL.md#exceptional-recovery-on-the-original-task)
+to record the decision, independent regression evidence and verdict. Keep the blocking queue entry
+until the owner closes it on a successful result.
 
 Then append the progress entry and show the checkpoint (below).
 
@@ -351,7 +356,7 @@ outranks the plan, and the plan outranks your in-the-moment preference.
 ```text
 - [ ] a) RED for the right reason → GREEN → REFACTOR; committed as one unit (authorship = the configured git user, no AI attribution)
 - [ ] b) `rsc risk` on the task diff; tier recorded
-- [ ] c) `review ledger round <slug>/<task>` before each review (≤ 3); by tier, fresh context, no pre-judging
+- [ ] c) `review ledger round <slug>/<task>` before each ordinary review (≤ 3); by tier, fresh context, no pre-judging
 - [ ] d) `review consolidate` + `finding-verifier`; `review ledger record`; outcomes closed
 - [ ] e) tests, build, security, traceability — each passed or **not run**
 - [ ] f) re-review only the new diff; class fixed, no repeats
