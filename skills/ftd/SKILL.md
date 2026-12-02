@@ -47,9 +47,10 @@ status: in-progress
 ## Next            — the single next step, so an interruption costs nothing
 ```
 
-The frontmatter says whose work it is, so «¿qué ha hecho cada uno?» has an answer. You never close
-it by hand: when the branch lands on the default branch, rsc's post-merge hook sets `status: done`
-and replaces Next with where and when it merged (on a closed default branch, via `rsc/knowledge`).
+On a feature branch, rsc's post-merge hook sets `status: done` when the branch lands and records
+the merge under Next. When working directly on the default branch, finish the checklist and record
+the observed evidence, then set `status: done` and update Next in the commit that completes the task.
+Keep unfinished work in progress.
 
 No decision journal, no phase records, no approvals. If a decision was meaningful, one line of
 rationale goes next to the task it belongs to.

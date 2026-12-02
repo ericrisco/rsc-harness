@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -510,6 +511,15 @@ test('floor: the template protection travels in the published package', () => {
   assert.ok(existsSync(join(cwd, '01-TOOLS/.gitignore')), 'la cobertura es de capa, no por proveedor');
   const layer = readFileSync(join(cwd, '01-TOOLS/.gitignore'), 'utf8');
   assert.match(layer, /\.env/, 'la capa donde viven las credenciales queda cubierta');
+});
+
+test('a new tool template fails until a provider request is implemented', () => {
+  const cwd = freshWorkspace('connection-stub');
+  ensureHarnessSkeleton(cwd);
+  const check = spawnSync('bash', [join(cwd, '01-TOOLS/_TEMPLATE/test_connection.sh')], { encoding: 'utf8' });
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, /not implemented/);
+  assert.doesNotMatch(check.stdout, /OK/);
 });
 
 // MEDIUM-4: `templateAssets()` se comía cualquier error en `[]`, y con `assets.length > 0` eso

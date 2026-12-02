@@ -18,17 +18,18 @@
 // for it (the deny message says so). Fail-open on any internal error (never brick a shell).
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, win32 } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { join, resolve, win32 } from 'node:path';
 
 const root = process.argv[2] || process.cwd();
 
 function allow() { process.exit(0); }
-function ask(why) {
+function ask(why, guidance = 'It cannot be undone, so the person confirms it.') {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'ask',
-      permissionDecisionReason: `rsc: this command ${why}. It cannot be undone, so the person confirms it.`,
+      permissionDecisionReason: `rsc: this command ${why}. ${guidance}`,
     },
   }));
   process.exit(0);
@@ -266,5 +267,99 @@ for (const rule of RULES) {
     if (FOR_EVERYONE.has(rule.id)) ask(rule.why);
   } catch { /* a rule erroring must never block */ }
 }
+
+// Ask before an assistant publishes named credential files. Inspect Git's path index and
+// commit history only. Remote-tracking refs are the local record of already-published commits.
+const credentialPaths = ['**/.env', '**/.env.*', '**/*.pem', '**/*.key', '**/secrets/**']
+  .map(path => ':(top,glob,icase)' + path)
+  .concat(['example', 'sample', 'template'].map(ext => ':(top,exclude,glob,icase)**/.env.' + ext));
+
+function inspectDeliveryPaths(argv, cwd) {
+  const git = args => spawnSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8', windowsHide: true, timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (git(['rev-parse', '--git-dir']).status !== 0) return;
+  const [action, ...args] = argv;
+  if (action === 'commit') {
+    // Let Git select the actual commit paths, including --all and path-limited commits.
+    // Only selection flags reach the dry run. Message, editor and hook options stay out of it.
+    const selection = [];
+    const paths = [];
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (arg === '--') { paths.push(...args.slice(i + 1)); break; }
+      if (!arg.startsWith('-')) { paths.push(arg); continue; }
+      if (['--all', '--include', '--only'].includes(arg)) selection.push(arg);
+      if (/^-[^-]/.test(arg)) {
+        const flags = arg.slice(1).split(/[mFCct]/)[0];
+        for (const flag of ['a', 'i', 'o']) if (flags.includes(flag)) selection.push('-' + flag);
+      }
+      if (/^-[^-]*[mFCct]$/.test(arg) || ['--message', '--file', '--reuse-message', '--reedit-message',
+        '--template', '--author', '--date', '--fixup', '--squash', '--cleanup', '--trailer'].includes(arg)) i++;
+    }
+    const preview = git(['-c', 'status.renames=false', 'commit', '--dry-run', '--porcelain', '-z',
+      '--untracked-files=no', ...selection, '--', ...paths]);
+    if (preview.status !== 0) return;
+    for (const item of preview.stdout.split('\0')) {
+      if (!/^[AMTC]/.test(item)) continue;
+      const path = item.slice(3);
+      if (/(?:^|\/)secrets\/|\.(?:pem|key)$/i.test(path) ||
+          (/(?:^|\/)\.env(?:$|\.)/i.test(path) && !/\.env\.(?:example|sample|template)$/i.test(path))) {
+        ask('would commit a filename commonly used for credentials', 'Review the selected files before committing.');
+      }
+    }
+  } else if (action === 'push') {
+    if (args.includes('--delete') || args.includes('-d') || args.includes('--dry-run') || args.includes('-n')) return;
+    // Inspect named sources; for a configured/default push conservatively cover local branches
+    // and tags, including files that were deleted again later in the unpublished history.
+    const [destination, ...explicit] = args.filter(a => !a.startsWith('-'));
+    const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim();
+    const config = key => git(['config', '--get', key]).stdout.trim();
+    const remote = destination || config('branch.' + branch + '.pushRemote') || config('remote.pushDefault') ||
+      config('branch.' + branch + '.remote') || 'origin';
+    const configured = git(['config', '--get-all', 'remote.' + remote + '.push']).stdout.trim();
+    const specs = explicit.length ? explicit : configured.split('\n').filter(Boolean);
+    // --follow-tags adds annotated tags reachable from the selected tips; their commits are already included.
+    const tips = [];
+    if (args.some(a => ['--all', '--branches', '--mirror'].includes(a))) tips.push('--branches');
+    if (args.some(a => ['--tags', '--mirror'].includes(a))) tips.push('--tags');
+    for (const spec of specs) {
+      const src = spec.replace(/^\+/, '').split(':')[0];
+      if (!src && spec !== ':') continue;
+      if (spec === ':' || src.includes('*')) { tips.push('--branches'); continue; }
+      const oid = git(['rev-parse', '--verify', '--end-of-options', src + '^{commit}']);
+      if (oid.status === 0) tips.push(oid.stdout.trim());
+    }
+    if (!tips.length && !specs.length) tips.push(config('push.default') === 'matching' ? '--branches' : 'HEAD');
+    if (!tips.length) return;
+    const hit = git(['log', '-1', '--format=%H', '-m', '--full-history', '--no-renames', '--diff-filter=ACMT',
+      ...tips, '--not', '--remotes', '--', ...credentialPaths]);
+    if (hit.status === 0 && hit.stdout.trim()) ask('could publish a credential filename in local commit history', 'Review the outgoing commits before pushing.');
+  }
+}
+
+function reviewDeliveryPaths() {
+  if (technical || !/\bgit(?:\.exe)?\b/i.test(command) || !/\b(?:commit|push)\b/i.test(command)) return;
+  const commands = psCommands
+    ? psCommands.map(args => args.map(a => a.replace(/^(['"])(.*)\1$/, '$2')))
+    : (SH?.expand(command) || []).map(segment => SH.words(segment).map(word => word.text));
+  let cwd = input.cwd || root;
+  for (const [bin, ...args] of commands) {
+    if (['cd', 'set-location'].includes(bin.toLowerCase()) && args.length === 1) {
+      cwd = resolve(cwd, args[0]);
+      continue;
+    }
+    if (!/(?:^|[\\/])git(?:\.exe)?$/i.test(bin)) continue;
+    let at = cwd;
+    let i = 0;
+    while (args[i] === '-C' && i + 1 < args.length) {
+      at = resolve(at, args[i + 1]);
+      i += 2;
+    }
+    if (['commit', 'push'].includes(args[i])) inspectDeliveryPaths(args.slice(i), at);
+  }
+}
+
+reviewDeliveryPaths();
 
 allow();

@@ -317,7 +317,7 @@ if (isMain(import.meta.url)) {
   if (!existsSync(join(root, '.git'))) allow();
   let input = {};
   try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { allow(); }
-  if ((input.tool_name || input.toolName) !== 'Bash') allow();
+  if (!['Bash', 'PowerShell'].includes(input.tool_name || input.toolName)) allow();
   const command = input.tool_input?.command || input.toolInput?.command || '';
   const reason = await evaluate({ root, command, cwd: input.cwd || root, sessionId: input.session_id });
   if (reason) deny(reason);

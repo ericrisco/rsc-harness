@@ -45,6 +45,17 @@ test('resolution follows installed backing and Claude does not duplicate skill c
   assert.ok(claude.includes('go-build'));
 });
 
+test('Claude has a distinct RSC shipping command when the bundled name is reserved', () => {
+  const cwd = repo();
+  const resolved = commands.resolveCommands({ target: 'claude', skills: ['ship'] });
+  const alias = resolved.find(c => c.name === 'rsc-ship');
+  assert.ok(alias);
+  commands.reconcileCommands('claude', cwd, [], [alias]);
+  assert.match(readFileSync(commands.commandPath('claude', cwd, 'rsc-ship'), 'utf8'), /\.rsc\/skills\/ship\/SKILL\.md/);
+  assert.ok(commands.allPotentialCommandNames().includes('rsc-ship'));
+  assert.ok(!commands.resolveCommands({ target: 'claude', skills: [] }).some(c => c.name === 'rsc-ship'));
+});
+
 test('memory commands exist only when the local memory capability is present', () => {
   const none = commands.resolveCommands({ target: 'cursor', skills: [], agents: [], memoryMode: 'unsupported' });
   const full = commands.resolveCommands({ target: 'cursor', skills: [], agents: [], memoryMode: 'full' });

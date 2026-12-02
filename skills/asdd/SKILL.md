@@ -100,7 +100,7 @@ Autopilot does not stop the run for questions — it **parks**: real ambiguity, 
 - `specify` uses a checkable reference it wrote itself (expected output, sample response) → `review-after` entry.
 - `clarify` records its assumptions (`suposición tomada`) → `review-after` entries.
 - `implement` parks `blocking` items and continues with the independent tasks.
-- `ship` lands by the rule below.
+- `ship` lands by the rule below. In Claude Code, use `/rsc-ship` to load the project's shipping procedure where Claude reserves `/ship`.
 
 **Never hand the turn back mid-run.** No "¿sigo?" / "shall I continue?": not between phases, not while reviewers run. Background reviewers are waited for (their completion notice, or run them in the foreground); ending the turn to wait ends a headless run. A later "continue" from the person resumes the run; it is **not** approval for a tier-2 merge, which needs an explicit yes to that merge.
 

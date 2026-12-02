@@ -10,21 +10,16 @@
 #   ./test_connection.sh
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ENV_PATH="$SCRIPT_DIR/.env"
+# Replace this stub with a credential check for the selected provider.
+echo 'Connection check not implemented. Add a read-only API request before reporting success.' >&2
+exit 1
 
-[ -f "$ENV_PATH" ] || { echo "ERROR: missing $ENV_PATH" >&2; exit 1; }
-
-set -a
-# shellcheck disable=SC1090
-source "$ENV_PATH"
-set +a
-
-: "${<TOOL>_API_KEY:?<TOOL>_API_KEY not set in $ENV_PATH}"
-
-# TODO: replace with the real read-only call for this provider.
-# curl -fsS "https://api.<provider>.com/v1/me" \
-#   -H "Authorization: Bearer ${<TOOL>_API_KEY}" \
-#   | python3 -m json.tool
-
-echo "OK — credentials valid."
+# Example implementation after replacing the stub above:
+# SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# set -a
+# source "$SCRIPT_DIR/.env"
+# set +a
+# : "${DEMO_API_KEY:?DEMO_API_KEY is required}"
+# curl -fsS --max-time 15 "https://api.<provider>.com/v1/me" \
+#   -H "Authorization: Bearer $DEMO_API_KEY" >/dev/null
+# echo "OK — credentials valid."
