@@ -21,9 +21,9 @@ const REFERENCE = join(REPO, 'skills', 'git-workflow', 'references', 'gitmoji.md
 
 // Run the real guard the way Claude Code does (stdin hook JSON). A crash must NOT read
 // as "allow", or the parity tests below would pass on a guard that merely fell over.
-function runGuard(root, command) {
+function runGuard(root, command, tool = 'Bash') {
   const r = spawnSync('node', [GUARD, root], {
-    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }),
+    input: JSON.stringify({ tool_name: tool, tool_input: { command } }),
     encoding: 'utf8',
   });
   assert.equal(r.status, 0, `guard crashed (exit ${r.status}): ${r.stderr}`);
@@ -236,4 +236,31 @@ test('gitmoji-guard: .rsc/.no-gitmoji disarms it completely', () => {
   mkdirSync(join(root, '.rsc'), { recursive: true });
   writeFileSync(join(root, '.rsc', '.no-gitmoji'), '');
   assert.equal(runGuard(root, 'git commit -m "feat: x"'), null, 'silent after the opt-out');
+});
+
+test('PowerShell here-strings keep the subject and body of each commit together', () => {
+  const root = freshRoot();
+  for (const quote of ["'", '"']) {
+    const message = (body) => 'git commit -m @' + quote + '\r\n' + body + '\r\n' + quote + '@';
+    const good = message("🐛 fix: writer's guide\r\n\r\nIncludes ; and && and a quoted \"example\".");
+    const bad = message('fix: plain subject');
+    assert.equal(runGuard(root, good, 'PowerShell'), null);
+    assert.match(runGuard(root, bad, 'PowerShell').hookSpecificOutput.permissionDecisionReason, /plain subject/);
+    assert.ok(runGuard(root, good + '; ' + bad, 'PowerShell'));
+    assert.equal(runGuard(root, 'Write-Output @' + quote + '\nexample\ngit commit -m plain\n' + quote + '@', 'PowerShell'), null);
+  }
+  const valid = "git commit -m @'\n🐛 example\n'@";
+  assert.equal(runGuard(root, 'Write-Output a#b; ' + valid, 'PowerShell'), null);
+  assert.equal(runGuard(root, '<#\ngit commit -m sample\n#>\n' + valid, 'PowerShell'), null);
+  assert.equal(runGuard(root, 'git commit -m @"\n$subject\n"@', 'PowerShell'), null);
+  for (const subject of ['fix: importe en $', 'fix: totals for $month']) {
+    assert.ok(runGuard(root, 'git commit -m @"\n' + subject + '\n"@', 'PowerShell'));
+  }
+  assert.equal(runGuard(root, 'Write-Output ";git commit -m example;"; ' + valid, 'PowerShell'), null);
+  assert.equal(runGuard(root, 'git commit -m @"\nfix: $subject\n"@', 'PowerShell'), null);
+  assert.ok(runGuard(root, "git commit -m @'\n$subject\n'@", 'PowerShell'));
+  mkdirSync(join(root, '.rsc'));
+  writeFileSync(join(root, '.rsc', '.no-emoji'), '');
+  assert.ok(runGuard(root, "git commit -m @'\nfix: plain\n\n🐛 in the body\n'@", 'PowerShell'));
+  assert.equal(runGuard(root, "git commit -m @'\nfix: plain\n\nordinary body\n'@", 'PowerShell'), null);
 });

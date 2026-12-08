@@ -288,3 +288,36 @@ test('credential filenames prompt for review before a Claude commit or an unpubl
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   assert.equal(decide('git push origin main', repo).decision, 'allow');
 });
+
+test('Windows wrapper parsing identifies literal scripts and preserves argument boundaries', async () => {
+  const { windowsScript } = await import('../targets/shell-unwrap.mjs');
+  for (const [program, args] of [
+    ['pwsh', ['-c', "'Write-Output example'"]],
+    ['powershell.exe', ['-NoProfile', '-Command', 'Write-Output', 'example']],
+    ['iex', ['"Write-Output example"']],
+    ['Invoke-Expression', ['-Command', "'Write-Output example'"]],
+  ]) assert.deepEqual(windowsScript(program, args), { dialect: 'powershell', text: 'Write-Output example' });
+  assert.deepEqual(windowsScript('cmd.exe', ['/d', '/c', 'echo', '"two words"']), { dialect: 'cmd', text: 'echo "two words"' });
+  assert.equal(windowsScript('Write-Output', ['pwsh', '-c', 'example']), null);
+  assert.equal(windowsScript('pwsh', ['-File', 'example.ps1', '-c', 'example']), null);
+});
+
+test('PowerShell applies the removal policy to switch prefixes and literal wrappers', () => {
+  // Only a hook decision is requested. The fixtures have no deletion target.
+  const operation = 'Remove-Item -Rec -Fo';
+  for (const spelling of [operation, 'ri -r -fo', 'pwsh -c "' + operation + '"',
+    "powershell -Command '" + operation + "'", 'iex "' + operation + '"', 'cmd /c rd /s /q']) {
+    assert.equal(decide(spelling, ROOT, 'PowerShell').decision, 'deny');
+  }
+  const tech = mkdtempSync(join(tmpdir(), 'rsc-ps-profile-'));
+  writeFileSync(join(tech, '.rsc.json'), JSON.stringify({ onboarding: { plan: { record: { technicalLevel: 'technical' } } } }));
+  for (const target of ['.', 'scratch']) {
+    const expected = target === '.' ? 'ask' : 'allow';
+    assert.equal(decide('pwsh -c "' + operation + ' ' + target + '"', tech, 'PowerShell').decision, expected);
+    assert.equal(decide('cmd /c rd /s /q ' + target, tech, 'PowerShell').decision, expected);
+  }
+  for (const sample of [operation + ' -WhatIf', 'Remove-Item -Rec -Fo:$false',
+    "Write-Output '" + operation + "'", 'cmd /c echo rd /s /q', "cmd /c 'echo help ^& rd /s /q'", 'Get-ChildItem']) {
+    assert.equal(decide(sample, ROOT, 'PowerShell').decision, 'allow');
+  }
+});

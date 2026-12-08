@@ -243,6 +243,31 @@ function directMessages(cmd, full) {
   return out;
 }
 
+// Keep a here-string opaque while the command reader finds the owning -m.
+// Quotes, separators and command-looking lines in the body are ordinary text.
+function powerShellCommitMessages(command, full) {
+  if (!/@['"]/.test(command)) return commitMessages(command, { full });
+  let marker = '__RSC_MESSAGE_';
+  while (command.includes(marker)) marker += '_';
+  const bodies = [];
+  const literals = /@(['"])[ \t]*\r?\n([\s\S]*?)^\1@|<#[\s\S]*?(?:#>|(?![\s\S]))|(?<![^\s;|&(){}])#[^\r\n]*|'(?:''|[^'])*'|"(?:(?:`[\s\S])|""|[^"`])*"|`[\s\S]/gm;
+  const masked = command.replace(literals, (literal, quote, body) => {
+    if (literal.startsWith('#') || literal.startsWith('<#')) return ' ';
+    if (!quote) return literal;
+    const text = body.replace(/\r?\n$/, '').replace(/^(?:[ \t]*\r?\n)+/, '');
+    const subject = text.split(/\r?\n/, 1)[0];
+    // The existing reader leaves an interpolated subject to the shell.
+    const prefix = subject.trimStart().replace(CONVENTIONAL, '');
+    if (!full && quote === '"' && /^\$(?:[\p{L}\p{N}_?^$]|\{|\()/u.test(prefix)) return '$rscUnknownSubject';
+    const index = bodies.push(text) - 1;
+    return marker + index + '__';
+  });
+  const placeholder = new RegExp(marker + '(\\d+)__', 'g');
+  // Read whole, quote-aware segments. The caller checks only the first line in gitmoji mode.
+  return commitMessages(masked, { full: true }).map(message =>
+    message.replace(placeholder, (_, index) => bodies[Number(index)]).replace(/^(?:[ \t]*\r?\n)+/, ''));
+}
+
 // ---- the deny message (P6: the recovery lives inside the refusal) ---------------
 
 export const SUGGESTIONS = [
@@ -316,13 +341,15 @@ if (isMainModule(import.meta.url)) {
 
   let input = {};
   try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { allow(); }
-  if (!['Bash', 'PowerShell'].includes(input.tool_name || input.toolName)) allow();
+  const tool = input.tool_name || input.toolName;
+  if (!['Bash', 'PowerShell'].includes(tool)) allow();
   const command = input.tool_input?.command || input.toolInput?.command || '';
   if (typeof command !== 'string' || !command) allow();
 
   let offender = null;
   try {
-    offender = commitMessages(command, { full: emojiOff }).find((m) => (emojiOff ? hasEmoji(m) : !hasGitmoji(m))) ?? null;
+    const messages = tool === 'PowerShell' ? powerShellCommitMessages(command, emojiOff) : commitMessages(command, { full: emojiOff });
+    offender = messages.find((m) => (emojiOff ? hasEmoji(m) : !hasGitmoji(m))) ?? null;
   } catch { allow(); } // any parsing surprise → allow (fail open, by design)
   if (offender === null) allow();
 
