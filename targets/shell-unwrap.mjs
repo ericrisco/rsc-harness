@@ -143,3 +143,29 @@ export function innerScripts(command) {
   }
   return out;
 }
+
+// Return the literal command text given to a Windows shell. A script file or a
+// switch value is not itself a command. Never resolve variables or execute text.
+export function windowsScript(program, args) {
+  const name = program.split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
+  if (!['pwsh', 'powershell', 'iex', 'invoke-expression', 'cmd'].includes(name)) return null;
+  const dialect = name === 'cmd' ? 'cmd' : 'powershell';
+  let start = 0;
+  if (name === 'iex' || name === 'invoke-expression') {
+    if (args[0]?.toLowerCase() === '-command') start++;
+    if (args.length !== start + 1) return null;
+  } else {
+    const selector = dialect === 'cmd' ? /^\/c$/i : /^-(?:c|command)$/i;
+    const modifiers = dialect === 'cmd' ? /^\/(?:d|s|q)$/i : /^-(?:noprofile|nologo|noninteractive|sta|mta)$/i;
+    while (start < args.length && modifiers.test(args[start])) start++;
+    if (!selector.test(args[start] || '')) return null;
+    start++;
+  }
+  const parts = args.slice(start);
+  if (!parts.length) return null;
+  let text = parts.join(' ');
+  if (parts.length === 1 && /^(['"])[\s\S]*\1$/.test(text)) {
+    text = text[0] === "'" ? text.slice(1, -1).replace(/''/g, "'") : text.slice(1, -1).replace(/`(["`])/g, '$1');
+  }
+  return { dialect, text };
+}

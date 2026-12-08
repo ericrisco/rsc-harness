@@ -121,17 +121,55 @@ function protectedRemoval(args) {
   return false;
 }
 
-const psCommands = tool === 'PowerShell' ? powerShellCommands(command) : null;
-if (psCommands) {
-  for (const [name, ...args] of psCommands) {
-    if (!/^(?:Microsoft\.PowerShell\.Management\\)?(?:Remove-Item|rm|ri|del|erase|rd|rmdir)$/i.test(name)) continue;
-    const flag = (key) => args.some((arg) => arg.toLowerCase() === key || arg.toLowerCase() === key + ':$true');
-    if (!flag('-recurse') || !flag('-force') || flag('-whatif')) continue;
-    const why = 'recursively deletes files and folders with PowerShell';
-    if (!technical) deny(why);
-    if (protectedRemoval(args)) ask(why);
+// PowerShell binds unambiguous parameter prefixes. Force needs "fo" to
+// distinguish it from Filter. WhatIf also has the common alias "wi".
+function removalSwitch(args, name, minimum) {
+  return args.some(raw => {
+    const match = /^-([a-z]+)(?::\$true)?$/i.exec(raw);
+    if (!match) return false;
+    const key = match[1].toLowerCase();
+    return (key.length >= minimum && name.startsWith(key)) || (name === 'whatif' && key === 'wi');
+  });
+}
+
+function guardRemoval(args, shell) {
+  const why = 'recursively deletes files and folders with ' + shell;
+  if (!technical) deny(why);
+  if (protectedRemoval(args)) ask(why);
+}
+
+function checkCmdRemoval(text) {
+  // In cmd, double quotes protect spaces and command separators. Only inspect
+  // the argument list of an actual rd/rmdir segment, never an echo argument.
+  let words = [];
+  for (const [token] of (text + '&').matchAll(/"[^"]*"|[&|\r\n]|(?:\^[\s\S]|[^\s"&|^])+/g)) {
+    if (!/^[&|\r\n]$/.test(token)) { words.push(token); continue; }
+    const [name, ...args] = words;
+    if (/^@?(?:rd|rmdir)$/i.test(name) && args.some(a => /^\/s$/i.test(a)) && args.some(a => /^\/q$/i.test(a))) {
+      guardRemoval(args.filter(a => !/^\/[sq]$/i.test(a)), 'cmd');
+    }
+    words = [];
   }
 }
+
+function checkPowerShellRemoval(commands, depth = 0) {
+  for (const [name, ...args] of commands) {
+    if (/^(?:Microsoft\.PowerShell\.Management\\)?(?:Remove-Item|rm|ri|del|erase|rd|rmdir)$/i.test(name)) {
+      if (removalSwitch(args, 'recurse', 1) && removalSwitch(args, 'force', 2) && !removalSwitch(args, 'whatif', 2)) {
+        guardRemoval(args, 'PowerShell');
+      }
+      continue;
+    }
+    if (depth >= 8) continue;
+    const inner = SH?.windowsScript?.(name, args);
+    if (inner?.dialect === 'cmd') checkCmdRemoval(inner.text);
+    if (inner?.dialect === 'powershell') checkPowerShellRemoval(powerShellCommands(inner.text), depth + 1);
+  }
+}
+
+const SH = await import(new URL('./shell-unwrap.mjs', import.meta.url)).catch(() => null);
+const psCommands = tool === 'PowerShell' ? powerShellCommands(command) : null;
+if (psCommands) checkPowerShellRemoval(psCommands);
 
 // PowerShell output commands and standalone string literals only display their text. Other
 // segments still reach the shared rules, including external database clients and disk tools.
@@ -195,7 +233,6 @@ function runs(segment, bin) {
 // The shared unwrapper (E2E defect 15) adds the segments the shell really runs — `eval "rm …"`,
 // `exec rm …`, `FOO=1 rm …`, a `cd x && rm …` inside `bash -c` — on top of the plain split, so it
 // can only ever see MORE, never fewer. Sibling import under `.rsc/`; without it, as before.
-const SH = await import(new URL('./shell-unwrap.mjs', import.meta.url)).catch(() => null);
 const runSegments = () => {
   const unwrapped = (() => { try { return SH ? SH.expand(cmd) : []; } catch { return []; } })();
   return [...cmd.split(/\|\||&&|[|;&]/), ...unwrapped];
