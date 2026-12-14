@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { tmpdir } from './helpers/scratch.js';
-import { knowledgeStatus, onRequest } from '../targets/knowledge-sync.mjs';
+import { knowledgeStatus } from '../targets/knowledge-sync.mjs';
 import { effectiveDir, evaluate } from '../targets/branch-guard.mjs';
 
 test('Git Bash drive paths identify the same working directory for native Git', () => {
@@ -70,7 +70,15 @@ test('knowledge sync accepts a case alias of the repository root and updates its
   mkdirSync(join(root, '02-DOCS', 'wiki'), { recursive: true });
   assert.equal(knowledgeStatus(root).reason, null);
   assert.equal(knowledgeStatus(alias).reason, null);
-  onRequest(alias, { spawnFetch: false });
+  mkdirSync(join(root, '.rsc'));
+  for (const file of ['knowledge-sync.mjs', 'trunk-policy.mjs']) {
+    copyFileSync(new URL(`../targets/${file}`, import.meta.url), join(root, '.rsc', file));
+  }
+  const output = execFileSync(process.execPath, [join(alias, '.rsc', 'knowledge-sync.mjs'), 'hook', 'claude', 'request'], {
+    cwd: alias, input: JSON.stringify({ cwd: alias }), encoding: 'utf8',
+    env: { ...process.env, RSC_KNOWLEDGE_SYNC_FOREGROUND: '1' },
+  });
+  assert.match(JSON.parse(output).systemMessage, /sincronización del conocimiento está activa/);
   const state = JSON.parse(readFileSync(join(root, '.rsc', 'knowledge-sync.json'), 'utf8'));
   assert.equal(state.announced, true);
   assert.ok(state.lastFetch > 0);
