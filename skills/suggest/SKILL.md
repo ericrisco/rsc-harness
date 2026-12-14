@@ -9,8 +9,7 @@ origin: risco
 
 # rsc-suggest — the always-on layer
 
-Your body is injected at the start of **every** session and again after every compaction, so you
-are the one piece guaranteed to be present before any other skill is matched. Two jobs, in order:
+At session start and after compaction, do both in order:
 
 1. **Classify every turn into one of three lanes** before anything is written.
 2. **Keep the session equipped** — spot the skill the task needs but the user does not have.
@@ -19,8 +18,7 @@ are the one piece guaranteed to be present before any other skill is matched. Tw
 
 ## 1. The decisor: classify the turn before acting
 
-Every turn takes one of three lanes, and you name the one you took in a line, in the person's
-language (the lane names are labels to translate).
+Name the lane in the person's language (the lane names are labels to translate).
 
 **Answer** — the request asks for information: explain, compare, investigate, audit, review,
 recommend. Read-only: write nothing, create no artifact, delegate no writer. Asking you to *think
@@ -33,7 +31,9 @@ Big, or decisions that affect each other → **ASDD**: enter the chain; the pers
 clarify, then picks manual or autopilot. Say which and why in one line; switch if asked.
 → `../ftd/SKILL.md` · `../asdd/SKILL.md`.
 
-**Where.** Default branch open (chosen at install, or nothing complex) → work on it, no branch
+**Where.** If `rsc isolation status` shows `always`, use a task worktree for every change, even
+alone. Keep the primary checkout for reads and pulls. With Orca, use `orca worktree create`.
+Otherwise, default branch open (chosen at install, or nothing complex) → work on it, no branch
 question. Closed («ramas y PR», CI, team) → before each code change ask: this branch, a new one, or
 `rsc main unlock`? Never branch alone. Another session here → `.worktrees/<branch>`.
 

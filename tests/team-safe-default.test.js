@@ -536,3 +536,26 @@ test('tsd53 · a project worktree at the root is not moved back into the project
   assert.equal(await relocateOldWorktrees(child), '');
   assert.ok(git(child, 'worktree', 'list').includes(dest), 'it stays at the root');
 });
+
+test('#399 always reserves the primary checkout and permits work in a linked checkout', async () => {
+  const root = repo();
+  write(root, '.rsc.json', JSON.stringify({ isolation: 'always' }));
+  const check = (cwd, command) => evaluate({ root, cwd, command });
+  assert.match(await check(root, 'git switch -c feat/task'), /git worktree add/);
+  assert.match(await check(root, 'git commit -m task'), /git worktree add/);
+  assert.equal(await check(root, 'git pull --ff-only'), null);
+  const checkout = join(root, '.worktrees', 'task');
+  git(root, 'worktree', 'add', '-qb', 'feat/task', checkout);
+  assert.equal(await check(checkout, 'git commit -m task'), null);
+  assert.equal(await check(checkout, 'git switch -c feat/next'), null);
+  const { branchRuleLine } = await import('../targets/trunk-policy.mjs');
+  assert.match(branchRuleLine(root), /git worktree add/);
+  assert.doesNotMatch(branchRuleLine(root, checkout), /straight on it|git worktree add/);
+  write(root, '.rsc.json', JSON.stringify({ isolation: 'always', worktreeManager: 'orca' }));
+  assert.match(await check(root, 'git switch -c feat/next'), /orca worktree create/);
+  assert.match(await check(root, 'git worktree add .worktrees/next -b feat/next'), /orca worktree create/);
+  assert.match(branchRuleLine(root), /orca worktree create/);
+  assert.doesNotMatch(branchRuleLine(root), /git worktree add/);
+  write(root, '.rsc/.no-worktree-isolation', '');
+  assert.equal(await check(root, 'git switch -c feat/next'), null);
+});

@@ -148,3 +148,40 @@ test('doctor stays quiet when there is no manifest', async () => {
   rmSync(join(d, '.rsc.json'));
   assert.deepEqual(doctor({ cwd: d, target: 'claude', home: d }).optOutsNotApplied, []);
 });
+
+test('isolation always travels to a clone and switching modes keeps unrelated decisions', async () => {
+  const root = repo();
+  const clone = repo();
+  const cli = (cwd, ...args) => execFileSync(process.execPath,
+    [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), 'isolation', ...args, '--target', 'claude'],
+    { cwd, encoding: 'utf8' });
+  const mode = (cwd) => JSON.parse(cli(cwd, 'status')).isolation;
+  disarm(root, 'gitmoji');
+  await applyInstall({ skillIds: ['orient'], target: 'claude', home: root, cwd: root });
+  assert.equal(mode(root), 'on');
+  cli(root, 'off');
+  assert.equal(mode(root), 'off');
+  cli(root, 'always');
+  assert.equal(mode(root), 'always');
+  assert.deepEqual(readManifest(root).optOuts, ['gitmoji']);
+  writeFileSync(join(clone, '.rsc.json'), readFileSync(join(root, '.rsc.json')));
+  await syncInstalled({ target: 'claude', home: clone, cwd: clone });
+  assert.equal(mode(clone), 'always');
+  assert.equal(readManifest(clone).isolation, 'always');
+  cli(root, 'on');
+  assert.equal(mode(root), 'on');
+  assert.equal(readManifest(root).isolation, undefined);
+  cli(clone, 'off');
+  assert.equal(mode(clone), 'off');
+  assert.equal(readManifest(clone).isolation, undefined);
+  assert.deepEqual(readManifest(clone).optOuts, ['gitmoji', 'worktree-isolation']);
+});
+
+test('selecting always in a fresh clone also hydrates its other team decisions', () => {
+  const root = repo();
+  writeManifest(root, { skills: ['orient'], targets: ['claude'], optOuts: ['gitmoji', 'worktree-isolation'] });
+  execFileSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), 'isolation', 'always'], { cwd: root });
+  assert.ok(existsSync(marker(root, 'gitmoji')));
+  assert.equal(existsSync(marker(root, 'worktree-isolation')), false);
+  assert.deepEqual(readManifest(root).optOuts, ['gitmoji']);
+});

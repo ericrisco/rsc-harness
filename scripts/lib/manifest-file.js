@@ -15,7 +15,7 @@ import { join } from 'node:path';
 export const MANIFEST = '.rsc.json';
 export const manifestPath = (cwd = process.cwd()) => join(cwd, MANIFEST);
 
-const KEYS = ['version', 'targets', 'skills', 'agents', 'ownSkills', 'catalogVersion', 'tier', 'optOuts', 'memory', 'gitPermissions', 'agentModels', 'worktreeManager', 'onboarding'];
+const KEYS = ['version', 'targets', 'skills', 'agents', 'ownSkills', 'catalogVersion', 'tier', 'optOuts', 'memory', 'gitPermissions', 'agentModels', 'worktreeManager', 'isolation', 'onboarding'];
 
 export function readManifest(cwd = process.cwd()) {
   const file = manifestPath(cwd);
@@ -44,6 +44,7 @@ export function readManifest(cwd = process.cwd()) {
     // strings survive the read; what each value may contain is checked where it is rendered.
     agentModels: agentModelsFrom(raw.agentModels),
     worktreeManager: raw.worktreeManager === 'orca' ? 'orca' : undefined,
+    isolation: raw.isolation === 'always' ? 'always' : undefined,
     onboarding: raw.onboarding ?? undefined,
   };
 }

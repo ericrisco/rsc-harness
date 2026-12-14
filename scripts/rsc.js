@@ -49,7 +49,7 @@ if (['--version', '-v', 'version'].includes(rawArgv[0])) {
   process.exit(0);
 }
 const GENERAL_HELP = [
-  'Use: npx @ericrisco/rsc onboard | reassess | add <id...> | install --profile <p> | consult "<text>" | list | capabilities [--full|gap-log] | audit | registry refresh | doctor | sync | agent-model <target> <model|inherit|status> | agents [status|reset <name|--all>] | memory <on|off|status|save|resume|learn|metrics> | emoji <on|off|status> | risk [--base <ref>] [paths…] | spec gate [specs…] | review consolidate|ledger|escapes | ingest <file...> | copy check <file> | copy rules | sello <on|off|status|…> | worktrees [reap [path] [--confirm]] | backups | restore <id|latest> | upgrade | repair | uninstall <id...> | purge | help',
+  'Use: npx @ericrisco/rsc onboard | reassess | add <id...> | install --profile <p> | consult "<text>" | list | capabilities [--full|gap-log] | audit | registry refresh | doctor | sync | agent-model <target> <model|inherit|status> | agents [status|reset <name|--all>] | memory <on|off|status|save|resume|learn|metrics> | emoji <on|off|status> | isolation <on|off|always|status> | risk [--base <ref>] [paths…] | spec gate [specs…] | review consolidate|ledger|escapes | ingest <file...> | copy check <file> | copy rules | sello <on|off|status|…> | worktrees [reap [path] [--confirm]] | backups | restore <id|latest> | upgrade | repair | uninstall <id...> | purge | help',
   'Any command takes --target <claude|codex|cursor|copilot|gemini|…> (comma-separate for several)',
   '   → without it, rsc uses the assistant already installed here; if two are, it asks instead of guessing.',
 ].join('\n');
@@ -85,7 +85,7 @@ const COMMANDS = new Set(['ingest', 'copy', 'onboard', 'reassess', 'add', 'insta
 // a missing local marker alone does not revoke a teammate's declared decision.
 const EXPLICIT_REARMS = {
   main: { lock: ['trunk-guard'], unlock: ['trunk-open'] },
-  isolation: { on: ['worktree-isolation'] },
+  isolation: { on: ['worktree-isolation'], always: ['worktree-isolation'] },
   'knowledge-sync': { on: ['knowledge-sync'] },
   emoji: { on: ['emoji'] },
 };
@@ -958,7 +958,22 @@ async function main() {
       const marker = join(root, '.rsc', isMain ? '.no-trunk-guard' : '.no-worktree-isolation');
       const OFF = isMain ? 'unlock' : 'off';
       const ON = isMain ? 'lock' : 'on';
-      if (sub === OFF || sub === ON) {
+      const always = !isMain && sub === 'always';
+      if (sub === OFF || sub === ON || always) {
+        if (!isMain) {
+          const current = readManifest(root);
+          // Creating the local marker directory below would otherwise hide a fresh clone from sync.
+          if (current && !existsSync(join(root, '.rsc'))) {
+            const { hydrateLocalDecisions } = await import('./install-apply.js');
+            hydrateLocalDecisions(root, current);
+          }
+          if (current || always) {
+            const optOuts = new Set(current?.optOuts || []);
+            if (sub === OFF) optOuts.add('worktree-isolation');
+            else optOuts.delete('worktree-isolation');
+            writeManifest(root, { ...current, optOuts: [...optOuts].sort(), isolation: always ? 'always' : undefined });
+          }
+        }
         mkdirSync(join(root, '.rsc'), { recursive: true });
         if (sub === OFF) writeFileSync(marker, '');
         else rmSync(marker, { force: true });
@@ -970,6 +985,7 @@ async function main() {
         }
         const rearmOptOuts = EXPLICIT_REARMS[cmd]?.[sub] || [];
         for (const t of targets) await syncInstalled({ target: t, cwd: root, rearmOptOuts });
+        if (always) return void say('rsc isolation always: start each task in its own worktree, even when working alone. Commit .rsc.json so the team gets the same decision.');
         say(isMain
           ? (sub === OFF
             ? 'rsc main unlock: the agent may now work on the default branch in this project. Commit .rsc.json so the team gets the same decision.'
@@ -985,9 +1001,10 @@ async function main() {
           return void say(JSON.stringify(trunkPolicy(root), null, 2));
         }
         const { otherActiveSessions } = await import('../targets/session-memory-core.mjs');
-        return void say(JSON.stringify({ isolation: existsSync(marker) ? 'off' : 'on', activeSessions: otherActiveSessions({ cwd: root }) }, null, 2));
+        const { isolationMode } = await import('../targets/trunk-policy.mjs');
+        return void say(JSON.stringify({ isolation: isolationMode(root), activeSessions: otherActiveSessions({ cwd: root }) }, null, 2));
       }
-      say(`Use: npx @ericrisco/rsc ${cmd} ${ON}|${OFF}|status`);
+      say(`Use: npx @ericrisco/rsc ${cmd} ${isMain ? 'lock|unlock' : 'on|off|always'}|status`);
       process.exitCode = 2;
       return;
     }

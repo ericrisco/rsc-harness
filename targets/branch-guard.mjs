@@ -184,6 +184,8 @@ export async function evaluate({ root, command, cwd, sessionId }) {
   const segs = raw.map(unquoted);
   if (!segs.some((s) => COMMITS_HERE.test(s) || MOVES_BRANCH.test(s) || MOVES_REF.test(s) || PUSHES.test(s) || ADDS_WORKTREE.test(s))) return null;
   const self = (rel) => new URL(rel, import.meta.url);
+  const policy = await import(self('./trunk-policy.mjs')).catch(() => null);
+  const always = policy?.isolationMode?.(root) === 'always';
   let dir = cwd || root;
   const branchAt = new Map(); // toplevel → branch the chain has moved it to
 
@@ -203,20 +205,25 @@ export async function evaluate({ root, command, cwd, sessionId }) {
     if (!top) continue;
     const here = (() => { try { return realpathSync(top); } catch { return top; } })();
 
+    if (always && addsWorktree && within(here, realish(root)) && policy.usesOrca(root)) {
+      return policy.worktreeInstruction(root);
+    }
+    const move = moves && moveTarget(seg, at);
+    if (always && (commits || move) && within(here, realish(root)) && policy.isPrimaryCheckout(here)) {
+      return `rsc isolation always reserves the primary checkout for reading and pulling. ${policy.worktreeInstruction(root)}`;
+    }
+
     if (addsWorktree && !existsSync(join(root, '.rsc', '.no-worktree-isolation'))) {
       const reason = worktreePlaceDenial({ root, here, seg, at });
       if (reason) return reason;
     }
 
-    if (moves) {
-      const target = moveTarget(seg, at);
-      if (target) {
-        if (!existsSync(join(root, '.rsc', '.no-worktree-isolation'))) {
-          const reason = await isolationDenial({ root, here, sessionId, self });
-          if (reason) return reason;
-        }
-        if (target.name) branchAt.set(here, target.name);
+    if (move) {
+      if (!existsSync(join(root, '.rsc', '.no-worktree-isolation'))) {
+        const reason = await isolationDenial({ root, here, sessionId, self });
+        if (reason) return reason;
       }
+      if (move.name) branchAt.set(here, move.name);
     }
 
     // Rule A, the other way onto the default branch: pointing it somewhere else without a commit.
