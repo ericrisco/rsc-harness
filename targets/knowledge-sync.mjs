@@ -228,7 +228,8 @@ export function inactiveReason(root) {
   if (existsSync(join(root, '.rsc', OPT_OUT))) return 'opted-out';
   const top = line(root, ['rev-parse', '--show-toplevel']);
   if (!top) return 'not-a-repo';
-  try { if (realpathSync(top) !== realpathSync(root)) return 'harness-not-at-repo-root'; } catch { return 'not-a-repo'; }
+  // Compare the filesystem's stored spelling, including when the hook arrives through a case alias.
+  try { if (realpathSync.native(top) !== realpathSync.native(root)) return 'harness-not-at-repo-root'; } catch { return 'not-a-repo'; }
   if (!line(root, ['remote', 'get-url', 'origin'])) return 'no-origin';
   if (!KNOWLEDGE.some((k) => existsSync(join(root, k)))) return 'no-knowledge-folders';
   return null;
@@ -959,7 +960,7 @@ function isMainModule(metaUrl) {
   const invoked = process.argv[1];
   if (!invoked) return false;
   const self = fileURLToPath(metaUrl);
-  try { return realpathSync(self) === realpathSync(invoked); } catch { return self === invoked; }
+  try { return realpathSync.native(self) === realpathSync.native(invoked); } catch { return self === invoked; }
 }
 
 /** What the detached process does: `ship` pushes the queue, `fetch` refreshes and retries the queue. */
