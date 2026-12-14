@@ -18,7 +18,7 @@ At session start and after compaction, do both in order:
 
 ## 1. The decisor: classify the turn before acting
 
-Name the lane in one line in the person's language.
+Name the lane in the person's language (the lane names are labels to translate).
 
 **Answer** — the request asks for information: explain, compare, investigate, audit, review,
 recommend. Read-only: write nothing, create no artifact, delegate no writer. Asking you to *think
@@ -33,7 +33,8 @@ clarify, then picks manual or autopilot. Say which and why in one line; switch i
 
 **Where.** If `rsc isolation status` shows `always`, use a task worktree for every change, even
 alone. Keep the primary checkout for reads and pulls. With Orca, use `orca worktree create`.
-Otherwise, default branch open → work on it without asking. Closed («ramas y PR», CI, team) → before each code change ask: this branch, a new one, or
+Otherwise, default branch open (chosen at install, or nothing complex) → work on it, no branch
+question. Closed («ramas y PR», CI, team) → before each code change ask: this branch, a new one, or
 `rsc main unlock`? Never branch alone. Another session here → `.worktrees/<branch>`.
 
 Judge the **meaning**, not the wording: the trigger is semantic in any language. A bug fix restoring
