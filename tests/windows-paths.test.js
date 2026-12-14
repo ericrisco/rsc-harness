@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { tmpdir } from './helpers/scratch.js';
+import { knowledgeStatus, onRequest } from '../targets/knowledge-sync.mjs';
 import { effectiveDir, evaluate } from '../targets/branch-guard.mjs';
 
 test('Git Bash drive paths identify the same working directory for native Git', () => {
@@ -49,4 +50,37 @@ test('a protected write requires a known repository and read-only work stays ava
   const cwd = join(root, 'missing');
   assert.match(await evaluate({ root, cwd, command: 'git commit' }), /could not identify the Git repository/);
   assert.equal(await evaluate({ root, cwd, command: 'git status' }), null);
+});
+
+test('knowledge sync accepts a case alias of the repository root and updates its state', (t) => {
+  const parent = mkdtempSync(join(tmpdir(), 'rsc-knowledge-path-'));
+  const root = join(parent, 'Project');
+  const alias = join(parent, 'project');
+  const origin = join(parent, 'origin.git');
+  execFileSync('git', ['init', '--quiet', '-b', 'main', root]);
+  if (!existsSync(alias)) {
+    if (process.platform === 'win32') assert.fail('expected a case-insensitive Windows test directory');
+    return t.skip('the filesystem distinguishes the two directory names');
+  }
+  execFileSync('git', ['init', '--quiet', '--bare', origin]);
+  execFileSync('git', ['-C', root, 'remote', 'add', 'origin', origin]);
+  // Pin the spelling reported by Git independently of the spelling supplied by the hook.
+  execFileSync('git', ['-C', root, 'config', 'core.worktree', root]);
+  writeFileSync(join(root, '.rsc.json'), '{}');
+  mkdirSync(join(root, '02-DOCS', 'wiki'), { recursive: true });
+  assert.equal(knowledgeStatus(root).reason, null);
+  assert.equal(knowledgeStatus(alias).reason, null);
+  onRequest(alias, { spawnFetch: false });
+  const state = JSON.parse(readFileSync(join(root, '.rsc', 'knowledge-sync.json'), 'utf8'));
+  assert.equal(state.announced, true);
+  assert.ok(state.lastFetch > 0);
+});
+
+test('a nested harness keeps its own diagnostic when it is below the repository root', () => {
+  const root = mkdtempSync(join(tmpdir(), 'rsc-knowledge-nested-'));
+  execFileSync('git', ['init', '--quiet', root]);
+  const nested = join(root, 'nested');
+  mkdirSync(nested);
+  writeFileSync(join(nested, '.rsc.json'), '{}');
+  assert.equal(knowledgeStatus(nested).reason, 'harness-not-at-repo-root');
 });
