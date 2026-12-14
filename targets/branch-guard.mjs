@@ -19,7 +19,7 @@
 // missing, anything unclear → allow. Opt-outs, both PROJECT switches: `.rsc/.no-trunk-guard`
 // («desbloquea main» / `rsc main unlock`) and `.rsc/.no-worktree-isolation` (`rsc isolation off`).
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32, posix } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -108,12 +108,22 @@ export function worktreePlaceDenial({ root, here, seg, at }) {
 export const unquoted = (command) => command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
 
 /** Where the git command actually runs: `git -C <dir>`, or a leading `cd <dir> &&`, else the cwd. */
-export function effectiveDir(command, base) {
+function shellDir(raw, base, { platform = process.platform, shell = 'Bash' } = {}) {
+  if (platform !== 'win32') return posix.isAbsolute(raw) ? raw : posix.resolve(base, raw);
+  // MSYS drive mounts are translated by Git Bash when launching native tools.
+  // Our Git subprocess receives its arguments directly, so supply the native path here.
+  const native = shell === 'Bash'
+    ? raw.replace(/^\/([a-z])(?:\/|$)/i, (_, drive) => `${drive.toUpperCase()}:/`)
+    : raw;
+  return win32.resolve(base, native);
+}
+
+export function effectiveDir(command, base, options) {
   const c = command.match(/\bgit\s+(?:-c\s+\S+\s+)*-C\s+("[^"]+"|'[^']+'|\S+)/);
   const d = command.match(/^\s*cd\s+("[^"]+"|'[^']+'|\S+)\s*&&/);
-  const raw = (c || d)?.[1]?.replace(/^["']|["']$/g, '');
-  if (!raw) return base;
-  return isAbsolute(raw) ? raw : resolve(base, raw);
+  const unquote = (token) => token.replace(/^["']|["']$/g, '');
+  const dir = d ? shellDir(unquote(d[1]), base, options) : base;
+  return c ? shellDir(unquote(c[1]), dir, options) : dir;
 }
 
 const gitAt = (dir) => (...args) => {
@@ -174,7 +184,7 @@ export function refMoveTarget(seg) {
  * `git switch -c feat/x && git commit` is a commit on feat/x (allowed) and `git switch main && git
  * merge feat/x` is a merge on main (judged as one). `cd` and `git -C` move the folder being judged.
  */
-export async function evaluate({ root, command, cwd, sessionId }) {
+export async function evaluate({ root, command, cwd, sessionId, shell = 'Bash' }) {
   if (typeof command !== 'string' || !command) return null;
   if (!SH) return null;
   // Words inside quotes or heredocs are text, not commands: `grep -rn "git commit" docs/` is a search.
@@ -192,17 +202,22 @@ export async function evaluate({ root, command, cwd, sessionId }) {
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
     const cd = (raw[i] || seg).match(/^\s*cd\s+("[^"]+"|'[^']+'|\S+)\s*$/);
-    if (cd) { const d = cd[1].replace(/^["']|["']$/g, ''); dir = isAbsolute(d) ? d : resolve(dir, d); continue; }
+    if (cd) { const d = cd[1].replace(/^["']|["']$/g, ''); dir = shellDir(d, dir, { shell }); continue; }
     const commits = COMMITS_HERE.test(seg);
     const moves = MOVES_BRANCH.test(seg);
     const movesRef = MOVES_REF.test(seg);
     const pushes = PUSHES.test(seg);
     const addsWorktree = ADDS_WORKTREE.test(seg);
     if (!commits && !moves && !movesRef && !pushes && !addsWorktree) continue;
-    const at = effectiveDir(raw[i] || seg, dir);
+    const at = effectiveDir(raw[i] || seg, dir, { shell });
     const git = gitAt(at);
     const top = git('rev-parse', '--show-toplevel');
-    if (!top) continue;
+    if (!top) {
+      if ((pushes || commits) && !existsSync(join(root, '.rsc', '.no-trunk-guard'))) {
+        return 'rsc could not identify the Git repository for this write. Check the working directory with git rev-parse --show-toplevel and retry from the intended checkout.';
+      }
+      continue;
+    }
     const here = (() => { try { return realpathSync(top); } catch { return top; } })();
 
     if (always && addsWorktree && within(here, realish(root)) && policy.usesOrca(root)) {
@@ -326,7 +341,7 @@ if (isMain(import.meta.url)) {
   try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { allow(); }
   if (!['Bash', 'PowerShell'].includes(input.tool_name || input.toolName)) allow();
   const command = input.tool_input?.command || input.toolInput?.command || '';
-  const reason = await evaluate({ root, command, cwd: input.cwd || root, sessionId: input.session_id });
+  const reason = await evaluate({ root, command, cwd: input.cwd || root, sessionId: input.session_id, shell: input.tool_name || input.toolName });
   if (reason) deny(reason);
   allow();
 }

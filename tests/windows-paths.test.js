@@ -1,0 +1,52 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, win32 } from 'node:path';
+import { tmpdir } from './helpers/scratch.js';
+import { effectiveDir, evaluate } from '../targets/branch-guard.mjs';
+
+test('Git Bash drive paths identify the same working directory for native Git', () => {
+  const options = { platform: 'win32', shell: 'Bash' };
+  const base = 'D:/work';
+  for (const command of ['git -C "/c/example project" status', 'cd "/c/example project" && git status']) {
+    assert.equal(win32.normalize(effectiveDir(command, base, options)), win32.normalize('C:/example project'));
+  }
+  assert.equal(win32.normalize(effectiveDir('git -C /e status', base, options)), 'E:\\');
+  assert.equal(effectiveDir('git -C /link/../repo status', '/home', { platform: 'linux' }), '/link/../repo');
+  assert.equal(effectiveDir('git -C /c/example status', '/home', { platform: 'linux' }), '/c/example');
+  assert.equal(win32.normalize(effectiveDir('git -C /c/example status', base, { ...options, shell: 'PowerShell' })), win32.normalize('D:/c/example'));
+});
+
+test('POSIX keeps physical parent traversal when an absolute directory contains a symlink', { skip: process.platform === 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'rsc-link-'));
+  const parent = join(root, 'real');
+  mkdirSync(join(parent, 'child'), { recursive: true });
+  symlinkSync(join(parent, 'child'), join(root, 'link'));
+  const raw = `${root}/link/..`;
+  const dir = effectiveDir(`git -C "${raw}" status`, root);
+  assert.equal(realpathSync.native(dir), realpathSync.native(parent));
+});
+
+test('native Windows Git can read a repository addressed through a Git Bash drive path', { skip: process.platform !== 'win32' }, async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'rsc path '));
+  execFileSync('git', ['init', '--quiet', '-b', 'main', repo]);
+  const bashPath = repo.replace(/^([A-Z]):/i, (_, drive) => '/' + drive.toLowerCase()).replaceAll('\\', '/');
+  const nativePath = effectiveDir(`git -C "${bashPath}" status`, tmpdir());
+  const top = execFileSync('git', ['-C', nativePath, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  assert.equal(realpathSync.native(top), realpathSync.native(repo));
+  execFileSync('git', ['-C', repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    'commit', '--allow-empty', '--quiet', '-m', 'fixture']);
+  mkdirSync(join(repo, '.rsc'));
+  writeFileSync(join(repo, '.rsc', '.no-trunk-open'), '');
+  // Evaluate a local policy decision. The harness never executes the supplied command.
+  const reason = await evaluate({ root: repo, cwd: tmpdir(), command: `cd "${bashPath}" && git commit` });
+  assert.match(reason, /closed for the agent/);
+});
+
+test('a protected write requires a known repository and read-only work stays available', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'rsc-guard-'));
+  const cwd = join(root, 'missing');
+  assert.match(await evaluate({ root, cwd, command: 'git commit' }), /could not identify the Git repository/);
+  assert.equal(await evaluate({ root, cwd, command: 'git status' }), null);
+});
