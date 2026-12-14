@@ -79,7 +79,7 @@ test('a junk tier is dropped rather than echoed', () => {
 });
 
 test('the notice names the gates and stays one frame', () => {
-  const root = project(declared({ optOuts: ['gitmoji'], tier: 'heavy', catalogVersion: '2.0.5' }), { built: ['orient'] });
+  const root = project(declared({ skills: ['orient', 'asdd'], optOuts: ['gitmoji'], tier: 'heavy', catalogVersion: '2.0.5' }), { built: ['orient'] });
   const text = composeDivergence(readManifest(root), evaluateHarness(root, readManifest(root)));
   assert.match(text, /gitmoji/);
   assert.match(text, /heavy/);
@@ -92,4 +92,18 @@ test('the notice names the gates and stays one frame', () => {
 // it cannot import the canonical list. Duplication is forced; drifting apart in silence is not.
 test('the bootstrap copy of the partition matches the canonical one', () => {
   assert.deepEqual(BOOTSTRAP_OPT_OUTS, PROJECT_OPT_OUTS);
+});
+
+test('a mounted harness offers explicit local decisions separately from skill sync', () => {
+  const options = ['trunk-open', 'worktree-isolation', 'emoji', 'knowledge-sync', 'audit'];
+  const root = project(declared({ optOuts: options }), { built: ['orient'] });
+  const manifest = readManifest(root);
+  const notice = () => composeDivergence(manifest, evaluateHarness(root, manifest));
+  const text = notice();
+  for (const action of ['rsc main lock', 'rsc isolation off', 'rsc emoji off', 'rsc knowledge-sync off', '.rsc/.no-audit']) {
+    assert.ok(text.includes(action), action);
+  }
+  assert.doesNotMatch(text, /rsc(?:@[^ ]+)? sync/);
+  manifest.skills.push('asdd');
+  assert.match(notice(), /rsc sync/);
 });

@@ -135,6 +135,7 @@ test('doctor names a gate the team disarmed and this machine still arms', async 
   writeManifest(d, { ...readManifest(d), optOuts: ['gitmoji', 'harness'] });
   const report = doctor({ cwd: d, target: 'claude', home: d });
   assert.deepEqual(report.optOutsNotApplied, ['gitmoji'], 'and never the machine-only one');
+  assert.deepEqual(report.optOutActions, { gitmoji: 'Create .rsc/.no-gitmoji' });
   assert.equal(report.gitmojiGuard, 'armed');
   disarm(d, 'gitmoji');
   assert.deepEqual(doctor({ cwd: d, target: 'claude', home: d }).optOutsNotApplied, []);
