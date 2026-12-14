@@ -46,6 +46,19 @@ export const PROJECT_OPT_OUTS = [
   'asdd-gate', 'audit', 'auto-update', 'claudemd-check', 'copy-guard', 'danger-guard', 'emoji', 'feature-gate', 'ftd-close', 'ftd-nudge', 'gitmoji', 'knowledge-sync', 'ship-guard', 'trunk-guard', 'trunk-open', 'worktree-cleanup', 'worktree-isolation',
 ];
 
+// Kept here so the standalone bootstrap and the installed doctor offer the same actions.
+export function optOutActions(names) {
+  const commands = {
+    'trunk-open': 'rsc main lock',
+    'trunk-guard': 'rsc main unlock',
+    'worktree-isolation': 'rsc isolation off',
+    'knowledge-sync': 'rsc knowledge-sync off',
+    emoji: 'rsc emoji off',
+  };
+  return Object.fromEntries(names.filter((name) => PROJECT_OPT_OUTS.includes(name))
+    .map((name) => [name, commands[name] ?? `Create .rsc/.no-${name}`]));
+}
+
 /**
  * Validated at the parse boundary AND again here, on purpose.
  *
@@ -203,12 +216,12 @@ export function composeDivergence(manifest, evaluation) {
       `ALSO DECLARED, written by the team: ${evaluation.ownMissing.join(', ')} — these arrive through\n` +
       'git, not through any command, and rsc never installs or overwrites them.\n';
   }
-  return (
-    text +
-    'ACTION: mention it in one line and carry on with what the user asked. To converge, run:\n' +
-    `  ${command}\n` +
-    '===============\n'
-  );
+  text += 'ACTION: mention the difference and carry on with the request.\n';
+  if (evaluation.missing.length) text += `To restore missing catalog skills: ${command}\n`;
+  for (const [name, action] of Object.entries(optOutActions(evaluation.optOutsMissing || []))) {
+    text += `To adopt the team's decision for ${name}, if wanted: ${action}\n`;
+  }
+  return text + '===============\n';
 }
 
 /**

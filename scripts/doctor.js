@@ -17,6 +17,7 @@ import { resolveCommands, commandPath, targetHasCommands } from '../targets/comm
 import { inspectMemoryWiring } from '../targets/memory.js';
 import { metricsSummary } from '../targets/session-memory-core.mjs';
 import { agentPath, targetHasAgents, effectiveAgentModel } from '../targets/agents.js';
+import { optOutActions } from '../targets/clone-bootstrap.mjs';
 import { projectOptOuts } from '../targets/opt-outs.js';
 import { versionReport } from './lib/versions.js';
 import { CONSTITUTION_PATH, constitutionIsDraft } from './lib/constitution-draft.js';
@@ -294,6 +295,7 @@ export function doctor({ target, home, cwd }) {
     const path = agentPath(target, root, id);
     return path && !existsSync(path);
   }).map((id) => ({ id, path: agentPath(target, root, id), action: 'Run `npx @ericrisco/rsc sync` to restore this managed agent.' }));
+  const missingOptOuts = optOutsNotApplied(root);
   const report = {
     target,
     installed: Object.keys(state.skills),
@@ -333,7 +335,8 @@ export function doctor({ target, home, cwd }) {
     // manifest and that is still armed on this machine. Nothing is applied from here — a pull
     // never rewrites somebody's machine — so the only thing owed is saying it out loud, and
     // saying it every run, because a notice offered once per session is a notice missed.
-    optOutsNotApplied: optOutsNotApplied(root),
+    optOutsNotApplied: missingOptOuts,
+    ...(missingOptOuts.length && existsSync(join(root, '.rsc')) ? { optOutActions: optOutActions(missingOptOuts) } : {}),
     // First thing to read on any bug report: a project behind its CLI runs old hooks, and "it is
     // already fixed" only helps once the fix is in `.rsc/`.
     versions: versionReport(root),
