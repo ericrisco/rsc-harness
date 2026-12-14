@@ -33,6 +33,6 @@ if (hook.session_id && turnKey && !claimOnce(`up:${hook.session_id}:${turnKey}`)
 let rule = '- Default branch state unknown: ask before a code change where it goes.\n';
 try {
   const { branchRuleLine } = await import(new URL('./trunk-policy.mjs', import.meta.url));
-  rule = branchRuleLine(root);
+  rule = branchRuleLine(root, hook.cwd || root);
 } catch { /* fail-open */ }
 process.stdout.write(SDD_GATE_TEXT + rule);

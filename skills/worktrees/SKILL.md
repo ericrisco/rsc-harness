@@ -30,8 +30,10 @@ constitution → specify → clarify → plan → tasks → analyze → [ worktr
 **Never open a branch on your own; follow the project's decision.** Where the default branch is open
 (chosen at install, or nothing complex), `implement` runs on it. Where it is closed («ramas y PR»,
 CI, team), stop before the first edit and ask «¿esta rama, una nueva, o desbloqueo `main`?» — not
-after the diff already exists. The one exception is another session in this folder: then the
-worktree is mandatory, not a question.
+after the diff already exists. A worktree is mandatory when another session shares this folder or the project has chosen
+`rsc isolation always`. In always mode, keep the primary checkout for reading and pulling. Make
+each task’s changes in its worktree, including the first task in a solo session. Use Orca when
+it manages the project. `rsc isolation on` restores the usual session-based rule.
 
 ## The decision: branch vs. worktree
 
@@ -39,7 +41,7 @@ Both isolate history. A worktree also isolates the *filesystem*. Pick by what's 
 
 | Situation | Use | Why |
 | --- | --- | --- |
-| Solo, single task, clean tree, no parallel work | **branch** (`git switch -c`) | Cheapest isolation; nothing else needs the main checkout right now. |
+| Solo, session-based isolation, clean tree, no parallel work | **branch** (`git switch -c`) | Cheapest isolation; nothing else needs the main checkout right now. |
 | A dev server, build watcher, or editor is live on the current files | **worktree** | A branch switch yanks files out from under the running process; a worktree leaves them put. |
 | You'll run two streams of work at once (see the parallel pattern) | **worktree** | Each stream gets its own directory; no stash-juggling, no checkout thrash. |
 | The current tree is dirty and the user wants both the WIP and the new work | **worktree** | Stash-and-switch risks losing the WIP; a worktree sidesteps the stash entirely. |

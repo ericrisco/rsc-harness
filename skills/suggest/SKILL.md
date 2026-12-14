@@ -35,7 +35,9 @@ clarify, then picks manual or autopilot. Say which and why in one line; switch i
 
 **Where.** Default branch open (chosen at install, or nothing complex) → work on it, no branch
 question. Closed («ramas y PR», CI, team) → before each code change ask: this branch, a new one, or
-`rsc main unlock`? Never branch alone. Another session here → `.worktrees/<branch>`.
+`rsc main unlock`? Never branch alone. Another session here → `.worktrees/<branch>`. When `rsc isolation status` shows
+`always`, use a task worktree for every code change, even alone. Keep the primary checkout for reads
+and pulls. With Orca as the project manager, use `orca worktree create`.
 
 Judge the **meaning**, not the wording: the trigger is semantic in any language. A bug fix restoring
 intended behaviour is `debug`. Autopilot consent covers a whole run — advance without re-asking.

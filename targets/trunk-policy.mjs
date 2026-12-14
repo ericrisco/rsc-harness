@@ -12,7 +12,7 @@
 //
 // Standalone on purpose: copied next to `branch-guard.mjs` and `knowledge-sync.mjs` under `.rsc/`.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const UNLOCK = '.no-trunk-guard';
@@ -71,12 +71,46 @@ export function trunkPolicy(root) {
 
 export const trunkClosed = (root) => trunkPolicy(root).closed;
 
+function projectSettings(root) {
+  try { return JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8')) || {}; }
+  catch { return {}; }
+}
+
+export function isolationMode(root) {
+  if (existsSync(join(root, '.rsc', '.no-worktree-isolation'))) return 'off';
+  return projectSettings(root).isolation === 'always' ? 'always' : 'on';
+}
+
+// The main checkout and a linked checkout have different Git metadata layouts.
+// Query Git so subdirectories, submodules and checkouts outside .worktrees/ work too.
+export function isPrimaryCheckout(here) {
+  const paths = git(here, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']);
+  if (!paths) return false;
+  const [own, common] = paths.split(/\r?\n/);
+  return own === common;
+}
+
+export function usesOrca(root) {
+  return projectSettings(root).worktreeManager === 'orca' || Boolean(process.env.ORCA_WORKTREE_ID || process.env.ORCA_WORKSPACE_ID);
+}
+
+export function worktreeInstruction(root) {
+  if (usesOrca(root)) {
+    return 'Create the task checkout with `orca worktree create --name <task> --no-parent --base-branch origin/<trunk> --json` and use the path Orca returns after setup.';
+  }
+  return 'Create the task checkout with `git worktree add .worktrees/<task> -b feat/<task>` and work inside it. For a child repository, use `git -C <project> worktree add <workspace>/.worktrees/<task> -b feat/<task>` with an absolute destination.';
+}
+
 /**
  * The branch rule for THIS project, said every turn (2026-10-06, Eric): where the default branch is
  * open the agent works on it and never asks; where it is closed it asks before each code change —
  * this branch, a new one, or unlocking — and never branches on its own.
  */
-export function branchRuleLine(root) {
+export function branchRuleLine(root, cwd = root) {
+  if (isolationMode(root) === 'always') {
+    if (isPrimaryCheckout(cwd)) return `- Isolation is always on. Keep the primary checkout for reading and pulling. ${worktreeInstruction(root)}\n`;
+    return '- Isolation is always on. Make this task’s changes inside its linked worktree.\n';
+  }
   const trunk = defaultBranchName(root) || 'main';
   const policy = trunkPolicy(root);
   if (!policy.closed) return `- Here "${trunk}" is OPEN: code changes go straight on it. Do not ask about branches.\n`;
