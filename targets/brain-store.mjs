@@ -317,12 +317,20 @@ function settleHunks(path, text, tag) {
         out.push(...(m.startsWith(b) ? [t, m.slice(b.length)] : [m, t.slice(b.length)]));
       } else {
         const m = mine.join(''); const t = theirs.join('');
-        const add = t.includes(m) ? null : m.includes(t) ? '' : extra;
+        // The same addition on both sides, by whole lines: once. A line inside a longer one is another line.
+        const add = holds(theirs, mine) ? null : holds(mine, theirs) ? '' : extra;
         if (add === null) out.push(t); else out.push(m, add && m && !m.endsWith('\n') ? '\n' : '', add);
       }
     } else return null;
   }
   return out.join('');
+}
+
+/** Every line of `b` is a whole line of `a`, as many times. */
+function holds(a, b) {
+  const left = new Map();
+  for (const l of a) if (l.trim()) left.set(l.trimEnd(), (left.get(l.trimEnd()) || 0) + 1);
+  return b.every((l) => { if (!l.trim()) return true; const n = left.get(l.trimEnd()) || 0; left.set(l.trimEnd(), n - 1); return n > 0; });
 }
 
 // ------------------------------------------------------------------ coming down
@@ -650,17 +658,15 @@ function missing(ctx, changes) {
     const same = g.rec.conflict ? [] : fresh.filter((f) => f.id === g.rec.local);
     if (same.length === 1 && (!ctx.jumped || committed(g.path, same[0].path)) && ![...exactly.values()].includes(same[0])) exactly.set(g, same[0]);
   }
-  const only = gone.length - exactly.size === 1 && fresh.length - exactly.size === 1;
   for (const g of gone) {
     const was = kept(root, g.rec.local);
     let to = exactly.get(g) || null;
     if (!to && !ctx.jumped && !g.rec.conflict) {
       if (was && was.length > 200 && !fresh.some((f) => f.id === g.rec.local)) {
-        // Documents from one template look alike, so looking alike is not enough: the same name in another
-        // folder, or the only one that left and the only one that came and nearly the same text.
+        // Documents from one template look alike, so looking alike is not enough: it has to keep its name.
         const name = (p) => p.split('/').pop();
         const taken = [...exactly.values()];
-        const near = fresh.filter((f) => !taken.includes(f) && similar(was, f.text) >= (name(f.path) === name(g.path) ? 0.7 : only ? 0.9 : 2));
+        const near = fresh.filter((f) => !taken.includes(f) && name(f.path) === name(g.path) && similar(was, f.text) >= 0.7);
         if (near.length === 1) { [to] = near; note(s, `Entiendo que ${clean(g.path, 90)} se llama ahora ${clean(to.path, 90)}, y así lo muevo en Brain.`); }
       }
     }
@@ -788,6 +794,14 @@ function remember(root, s) {
   const { fresh, edited } = scan({ root, s });
   const now = [...fresh, ...edited];
   s.unsent ||= {};
+  // Put back as it was agreed, with git where it was: undone by hand, and that text must not come back.
+  if (headOf(root) === s.head) {
+    for (const path of Object.keys(s.unsent)) {
+      const rec = s.files[path];
+      const here = readLocal(root, path)?.text;
+      if (rec && here !== undefined && sha(here) === rec.local) delete s.unsent[path];
+    }
+  }
   if (!now.length) return;
   const tracked = new Map((git(root, ['ls-files', '-s', '-z', '--', WIKI]) || '').split('\0').filter(Boolean).map((l) => { const [info, p] = l.split('\t'); return [p, info.split(' ')[1]]; }));
   for (const c of now) {
@@ -949,8 +963,8 @@ const sentence = {
 export const ignorePath = (path) => `!/${WIKI}${path.normalize('NFC').replace(/[\\*?[\]!#]/g, '\\$&').replace(/ $/, '\\ ')}`;
 
 /** A document the brain does not take goes by git, like before: the block in `.gitignore` learns its name. */
-function keepInGit(root, paths) {
-  if (!paths.length) return;
+function keepInGit(root, paths, held = []) {
+  if (!paths.length && !held.length) return;
   try {
     const file = join(root, '.gitignore');
     const text = readFileSync(file, 'utf8');
@@ -959,7 +973,10 @@ function keepInGit(root, paths) {
     const end = lines.indexOf('# rsc-brain:end', lines.indexOf('# rsc-brain:start') + 1);
     if (end < 0 || !lines.includes(`/${WIKI}**/*.md`)) return;
     const add = paths.map(ignorePath).filter((l) => !lines.includes(l));
-    if (add.length) { lines.splice(end, 0, ...add); atomicWrite(file, lines.join(eol)); }
+    const gone = new Set(held.map(ignorePath)); // the brain holds it now: git lets it go again
+    const from = lines.indexOf('# rsc-brain:start');
+    const kept = lines.filter((l, i) => !(i > from && i < end && gone.has(l)));
+    if (add.length || kept.length !== lines.length) { kept.splice(kept.indexOf('# rsc-brain:end', from + 1), 0, ...add); atomicWrite(file, kept.join(eol)); }
   } catch { /* no file, or not ours to write: the notice was given anyway */ }
 }
 
@@ -1010,7 +1027,9 @@ export async function sync(root, { pushing = true, wait = 0, patience = 0, deadl
     const left = Object.keys(s.skipped || {}).filter((p) => !(s.skippedTold || []).includes(p));
     if (left.length) note(s, `No sube${left.length > 1 ? 'n' : ''} a Brain ${listed(left)}: ${s.skipped[left[0]]}. Sigue aquí.`);
     s.skippedTold = Object.keys(s.skipped || {});
-    keepInGit(root, [...Object.keys(s.skipped || {}), ...Object.keys(s.refused)]);
+    // Only what the brain has never held, and never text marked private. What it refuses once is said, not handed to git.
+    keepInGit(root, Object.entries(s.skipped || {}).filter(([p, why]) => !s.files[p]?.pages.length && !/<private>/.test(why)).map(([p]) => p),
+      Object.keys(s.files).filter((p) => s.files[p].pages.length));
     for (const [k, files] of Object.entries(ctx.did)) if (files.length) { const t = sentence[k]([...new Set(files)]); if (t) note(s, t); }
     writeState(root, s);
     return { ...ctx.did, pending: scanPending(root, s), skipped: s.skipped || {}, refused: s.refused, error };
@@ -1194,6 +1213,8 @@ function leftBehind(root) {
   try { JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8')); } catch { return ''; } // half merged: it says nothing yet
   const s = accepted(root);
   if (!s) return '';
+  // Only a commit that comes after the connected one says so. An older branch is a visit: it changes nothing.
+  if (!s.head || git(root, ['merge-base', '--is-ancestor', s.head, 'HEAD']) === null) return '';
   const back = [];
   for (const [path, id] of Object.entries(s.unsent || {})) {
     const text = kept(root, id);

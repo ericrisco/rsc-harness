@@ -174,10 +174,10 @@ test('a rename keeps the page, also with a small edit on the way', async (t) => 
   a.write('uno.md', 'mismo texto\n'); a.write('largo.md', long); ok(await a.sync()); ok(await b.sync());
   const id = (await brain.page('uno')).id;
   mkdirSync(a.file('sub')); renameSync(a.file('uno.md'), a.file('sub/Dos.md'));
-  a.rm('largo.md'); a.write('largo-2.md', `${long}fin\n`);
+  a.rm('largo.md'); a.write('sub/largo.md', `${long}fin\n`);
   ok(await a.sync()); ok(await b.sync());
   assert.equal(b.read('sub/Dos.md'), 'mismo texto\n'); assert.ok(!b.has('uno.md'));
-  assert.equal(b.read('largo-2.md'), `${long}fin\n`); assert.ok(!b.has('largo.md'));
+  assert.equal(b.read('sub/largo.md'), `${long}fin\n`); assert.ok(!b.has('largo.md'));
   assert.equal((await brain.page('uno')).id, id);
   assert.equal((await brain.list()).length, 2);
 });

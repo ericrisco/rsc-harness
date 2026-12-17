@@ -216,3 +216,44 @@ test('a server that lost its pages takes nothing out of here, unless a person sa
   brain.pages.clear(); await p.sync({ accept: true, full: true });
   assert.ok(!p.has('a.md')); assert.ok(existsSync(join(p.root, '.rsc/brain/retired/a.md')));
 });
+
+test('a line that sits inside the other one’s line is still a line of its own', () => {
+  const out = merge3('notas.md', '# Notas\n', '# Notas\nPagado.\n', '# Notas\nFactura 12: No Pagado.\n');
+  assert.ok(out === null || (out.includes('\nPagado.\n') && out.includes('Factura 12: No Pagado.')), out);
+  assert.equal(merge3('notas.md', '# Notas\n', '# Notas\nOk.\n', '# Notas\nOk.\n'), '# Notas\nOk.\n');
+});
+
+test('a document the brain holds never becomes visible to git: not private text, not after one refusal', async (t) => {
+  const { project, brain } = await lab(t);
+  const p = project(); await p.connect(); p.git('commit', '-qm', 'x');
+  p.write('ops.md', 'ops\n'); p.write('clientes.md', 'c\n'); await p.sync();
+  p.write('ops.md', '<private>\nroot password: hunter2\n'); await p.sync();
+  assert.ok(p.ignored('ops.md'));
+  let once = true;
+  brain.before = (method) => { if (method === 'POST' && once) { once = false; throw brain.fail(413, 'too_large', 'Too large'); } };
+  p.write('clientes.md', 'c2\n'); await p.sync();
+  assert.ok(p.state().refused['clientes.md'], 'the refusal happened');
+  await p.sync();
+  assert.ok(p.ignored('clientes.md'));
+  assert.equal(p.git('status', '--porcelain'), '');
+});
+
+test('text taken out by hand while offline never comes back', async (t) => {
+  const { project, brain } = await lab(t);
+  const p = project({ 'a.md': 'v1\n', 'otro.md': 'o\n' }); await p.connect({ keepGit: true }); p.git('add', '-A'); p.git('commit', '-qm', 'x'); await p.sync();
+  brain.down = true; p.write('a.md', 'v1\nTOKEN pegado sin querer\n'); await p.sync();
+  p.write('a.md', 'v1\n'); await p.sync();
+  p.write('otro.md', 'o2\n'); p.git('commit', '-qam', 'otro'); brain.down = false;
+  await p.request(); await p.sync();
+  assert.equal(p.read('a.md'), 'v1\n'); assert.doesNotMatch(brain.page('a').body, /TOKEN/);
+});
+
+test('a visit to a branch from before connecting leaves the copy connected', async (t) => {
+  const { project, brain } = await lab(t);
+  const p = project({ 'a.md': 'v1\n' }); p.git('branch', 'old'); await p.connect(); p.git('commit', '-qm', 'x'); await p.sync();
+  brain.down = true; p.write('a.md', 'v1\nsin enviar\n'); await p.sync();
+  p.git('switch', '-q', 'old'); assert.equal(await p.request(), '');
+  p.git('switch', '-q', 'main'); brain.down = false;
+  await p.request(); await p.sync();
+  assert.ok(p.state()); assert.match(p.read('a.md'), /sin enviar/); assert.match(brain.page('a').body, /sin enviar/);
+});
