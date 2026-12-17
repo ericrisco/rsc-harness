@@ -195,6 +195,7 @@ rsc brain disconnect                                             # back to files
 - **Nobody's change is lost.** Edits from two people are merged. When they clash, your file stays as it is,
   theirs is put beside it, and you are told. Offline, work goes on and is sent later.
 - **Deleting a file here does not delete it there.** It comes back. To retire it: `rsc brain rm <file>`.
+- **A server that suddenly lacks many documents takes nothing out of here.** The sync stops and says so. If they were removed on purpose: `rsc brain sync --accept-removals`; if the server lost them: `rsc brain connect --move` sends them again.
 - **Keys stay in your own configuration folder**, never in the project. Cloning a project connects nobody:
   each person runs `rsc brain connect` once. The project names a server, and a key only goes to the server it was made for.
 - Only the markdown in `02-DOCS/wiki/` moves. `01-TOOLS/`, `raw/` and `attachments/` stay where they were.

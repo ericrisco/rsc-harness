@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fakeBrain } from './helpers/fake-brain.js';
 import { realBrain } from './helpers/real-brain.js';
-import { connection, joinFromMain, merge3, newState, onRequest, readState, resolveConflict, retire, status, sync, writeState } from '../targets/brain-store.mjs';
+import { brainClient, normalizeUrl } from '../targets/brain-client.mjs';
+import { connection, inShell, joinFromMain, merge3, newState, onRequest, readState, resolveConflict, retire, status, sync, writeState } from '../targets/brain-store.mjs';
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
@@ -16,6 +17,7 @@ const real = Boolean(process.env.RSC_BRAIN_LAB);
 async function lab(t, opts) {
   const brain = real && !opts?.legacy ? await realBrain(opts) : await fakeBrain(opts);
   const home = mkdtempSync(join(realpathSync(tmpdir()), 'rsc-brain-'));
+  process.env.XDG_CONFIG_HOME = join(home, '.config'); // the seal of a connected copy lives there
   t.after(async () => { await brain.close(); rmSync(home, { recursive: true, force: true }); });
   let n = 0;
   const copy = (key = 'owner', { connect = true } = {}) => {
@@ -284,7 +286,7 @@ test('a project that names another server sends it nothing', async (t) => {
   const a = copy(); a.write('x.md', 'uno\n'); ok(await a.sync());
   writeFileSync(join(a.root, '.rsc.json'), JSON.stringify({ knowledge: { store: 'brain', url: evil.url, brain: 'lab' } }));
   assert.equal(connection(a.root), null);
-  await a.sync(); assert.match(await a.request(), /no está conectada/);
+  await a.sync(); assert.match(await a.request(), /No se sincroniza con ninguno/);
   writeState(a.root, newState(evil.url, 'lab'));
   const r = await a.sync();
   assert.equal(r.error.code, 'no_credential');
@@ -468,4 +470,20 @@ test('a large file with something crossed out in it still brings its changes at 
   a.write('registro.md', `${big}- la última\n`);
   ok(await a.sync()); ok(await b.sync());
   assert.match(b.read('registro.md'), /- la última\n$/);
+});
+
+test('a path inside a command is quoted, and a server name with odd characters is refused', () => {
+  assert.equal(inShell('sdd/año 1.md'), "'sdd/año 1.md'");
+  assert.equal(inShell("x$(touch y)'z.md"), `'x$(touch y)'\\''z.md'`);
+  assert.equal(inShell('sdd/plan.md'), 'sdd/plan.md');
+  for (const u of ['https://$({touch,x}).example.com', 'https://x;id;.example.com', 'https://a`b`.com']) assert.throws(() => normalizeUrl(u), u);
+  assert.equal(normalizeUrl('http://[::1]:80'), 'http://[::1]');
+});
+
+test('a server that never finishes its answer is left', async () => {
+  const reply = (data) => async () => new Response(JSON.stringify(data));
+  const env = { RSC_BRAIN_URL: 'https://b.example', RSC_BRAIN_TOKEN: 'x' };
+  const client = (data) => brainClient({ url: 'https://b.example', brain: 'x', env, fetchImpl: reply(data) });
+  await assert.rejects(client({ stamp: 's', items: [{ address: 'a' }], next: 'a' }).index(), /no termina/);
+  await assert.rejects(client({ pages: [], missing: [], rest: ['a'] }).read(['a']), /no entrega/);
 });

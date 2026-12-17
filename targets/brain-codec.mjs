@@ -22,7 +22,9 @@ export const isAddress = (a) => typeof a === 'string' && a.length <= 200 && ADDR
 
 /** Never travels: one person's dials, what the installer owns, and the files an assistant obeys on sight. */
 export const LOCAL_ONLY = Object.freeze(['harness/user-profile.md', 'harness/installation-plan.md']);
-const INSTRUCTIONS = /^(?:CLAUDE|CLAUDE\.local|AGENTS|GEMINI|SKILL)\.md$/i;
+const INSTRUCTIONS = /^(?:claude|agents|gemini|skill)(?:\..*)?\.md$/;
+/** Two names a file system may take for the same file: case, long s, the Kelvin sign, invisible characters. */
+export const fold = (text) => text.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').toUpperCase().toLowerCase();
 const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
 
 /**
@@ -38,8 +40,8 @@ export function pathProblem(path) {
     if (!part || part === '.' || part === '..' || part.startsWith('.')) return 'ruta oculta o que sale de la carpeta';
     if (/[. ]$/.test(part) || RESERVED.test(part) || Buffer.byteLength(part) > 240) return 'nombre que no vale en todos los sistemas';
   }
-  if (LOCAL_ONLY.some((p) => p === path.toLowerCase())) return 'es personal o del instalador';
-  if (INSTRUCTIONS.test(path.split('/').pop())) return 'es un fichero de instrucciones del agente: va por git';
+  if (LOCAL_ONLY.includes(fold(path))) return 'es personal o del instalador';
+  if (INSTRUCTIONS.test(fold(path.split('/').pop()))) return 'es un fichero de instrucciones del agente: va por git';
   return null;
 }
 

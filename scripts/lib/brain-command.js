@@ -10,9 +10,11 @@ export const BRAIN_HELP = [
   'Use: npx @ericrisco/rsc brain <orden>',
   '  connect [url] [--brain <nombre>]   el wiki (02-DOCS/wiki/) pasa a vivir en un RSC Brain; los ficheros quedan como copia de trabajo',
   '                                     --keep-git: git los sigue guardando también',
+  '                                     --move: cambia a otro servidor una copia que ya estaba conectada',
   '  disconnect [--force]               el wiki vuelve al repositorio, con los mismos bytes',
   '  status [--json]                    dónde vive, qué falta por subir y qué choca',
   '  sync                               baja y sube ahora (se hace solo en cada mensaje y al acabar cada turno)',
+  '                                     --accept-removals: si en Brain faltan de golpe muchos documentos, los quita también aquí',
   '  search "<palabras>" [--all] [--json]   busca por palabras y enlaces, y por significado si el servidor lo tiene; --all: en todos tus cerebros',
   '  context ["<tarea>"]                lo que el cerebro sabe de una tarea',
   '  resolve <fichero> [--mine|--theirs]    cierra un choque: tu fichero como está, o la versión de Brain',
@@ -94,7 +96,8 @@ const told = (root, r) => {
   const n = (k, one, many) => (r[k]?.length ? [`${r[k].length} ${r[k].length === 1 ? one : many}`] : []);
   const parts = [...n('pulled', 'traído', 'traídos'), ...n('pushed', 'subido', 'subidos'), ...n('merged', 'juntado', 'juntados'), ...n('moved', 'movido', 'movidos'),
     ...n('retired', 'retirado', 'retirados'), ...n('held', 'a la espera de un curador', 'a la espera de un curador'), ...n('conflicts', 'con choque', 'con choque')];
-  return [parts.length ? `${parts.join(', ')}.` : 'Todo al día.', ...(connection(root)?.state.notices || []).map((t) => clean(t, 700))].join('\n');
+  const left = r.pending ? `Quedan ${r.pending} sin subir: rsc brain status` : '';
+  return [parts.length ? `${parts.join(', ')}.` : left ? '' : 'Todo al día.', left, ...(connection(root)?.state.notices || []).map((t) => clean(t, 700))].filter(Boolean).join('\n');
 };
 
 const need = (root) => {
@@ -104,7 +107,7 @@ const need = (root) => {
 };
 
 /** Runs one order. Returns the exit code; what goes wrong is said in one line, never as a trace. */
-export async function runBrain(args, { cwd = process.cwd(), env = process.env } = {}) {
+export async function runBrain(args, { cwd = process.cwd(), env = process.env, refresh } = {}) {
   let flags; let words;
   try { ({ flags, words } = parse(args)); } catch (e) { console.error(e.message); return 2; }
   const [op = 'status', ...rest] = words;
@@ -114,7 +117,7 @@ export async function runBrain(args, { cwd = process.cwd(), env = process.env } 
     switch (op) {
       case 'connect': {
         const r = await connect({
-          cwd, env, say: flags.json ? () => {} : say, url: rest[0], brain: flags.brain, keepGit: flags['keep-git'] ? true : undefined,
+          cwd, env, refresh, say: flags.json ? () => {} : say, url: rest[0], brain: flags.brain, keepGit: flags['keep-git'] ? true : undefined, move: Boolean(flags.move),
           signIn: (url) => signIn(url, { flags, env }),
           pick: isInteractive() ? (all) => select('¿En qué cerebro?', all.map((b) => ({ key: b.slug, label: `${clean(b.name || b.slug)} (${b.slug})` }))) : undefined,
         });
@@ -136,13 +139,14 @@ export async function runBrain(args, { cwd = process.cwd(), env = process.env } 
         say(`${s.files} documentos. Última sincronización: ${s.lastSync || 'ninguna'}.${s.lastError ? ` Último fallo: ${clean(s.lastError)}` : ''}`);
         for (const [k, label] of [['pending', 'Por subir'], ['conflicts', 'Con choque'], ['waiting', 'Esperan a un curador']]) if (s[k].length) say([`${label}: ${s[k].length}`, ...few(s[k])].join('\n'));
         const no = { ...s.skipped, ...s.refused };
-        if (Object.keys(no).length) say(['No suben:', ...few(Object.entries(no).map(([p, why]) => `${p} — ${why}`))].join('\n'));
+        if (Object.keys(s.blocked).length) say(['No bajan ni suben hasta que lo arregles:', ...few(Object.entries(s.blocked).map(([p, reason]) => `${p} — ${reason}`))].join('\n'));
+        if (Object.keys(no).length) say(['No suben:', ...few(Object.entries(no).map(([p, reason]) => `${p} — ${reason}`))].join('\n'));
         if (s.readOnly) say('Solo tienes lectura en este cerebro.');
         return 0;
       }
       case 'sync': {
         need(cwd);
-        const r = await sync(cwd, { env, wait: 60_000, patience: 120_000, recheck: true, full: Boolean(flags.full) });
+        const r = await sync(cwd, { env, wait: 60_000, patience: 120_000, recheck: true, full: Boolean(flags.full), accept: Boolean(flags['accept-removals']) });
         if (r?.error) throw r.error;
         if (flags.json) return json(r);
         say(told(cwd, r));

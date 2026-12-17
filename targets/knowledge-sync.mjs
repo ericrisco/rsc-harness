@@ -86,28 +86,25 @@ export const SCAFFOLD = Object.freeze(['01-TOOLS/_TEMPLATE/']);
 export const isKnowledge = (path) => KNOWLEDGE.some((k) => path.startsWith(k)) && !PERSONAL.includes(path)
   && !SCAFFOLD.some((k) => path.startsWith(k));
 
-/**
- * The wiki of this project lives in RSC Brain (`rsc brain connect`): its documents go up and come down
- * through `brain-store.mjs`, and git leaves them alone in both directions. Declared is not enough: until
- * the wiki has really gone up, git is still the only thing that carries it.
- */
-export function brainWiki(root) {
-  try {
-    const k = JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8')).knowledge;
-    if (k?.store !== 'brain') return false;
-    return k.keepGit === true || readFileSync(join(root, '.gitignore'), 'utf8').includes(BRAIN_IGNORE);
-  } catch { return false; }
-}
 /** The line that opens the block `rsc brain connect` writes in `.gitignore`. */
 export const BRAIN_IGNORE = '# rsc-brain:start';
 
+/**
+ * The wiki of this project goes through RSC Brain: this copy is connected, or git has let go of the wiki.
+ * Any of the two is enough, whatever happened to the other: what came from a private brain must not leave
+ * through git because a line is missing somewhere.
+ */
+export function brainWiki(root) {
+  if (existsSync(join(root, '.rsc', 'brain', 'state.json'))) return true;
+  try { return readFileSync(join(root, '.gitignore'), 'utf8').includes(BRAIN_IGNORE); } catch { return false; }
+}
+
 const travels = (root) => {
   if (!brainWiki(root)) return isKnowledge;
-  // What the brain does not take stays with git: the block in `.gitignore` names those files.
-  let stays = [];
-  try { stays = readFileSync(join(root, '.gitignore'), 'utf8').split('\n').filter((l) => l.startsWith('!/02-DOCS/wiki/')).map((l) => l.slice(2).replace(/\\(.)/g, '$1')); } catch { /* kept in git */ }
-  const own = new Set(['02-DOCS/wiki/harness/user-profile.md', '02-DOCS/wiki/harness/installation-plan.md', ...stays]);
-  return (path) => isKnowledge(path) && (!path.startsWith('02-DOCS/wiki/') || !path.endsWith('.md') || own.has(path) || /\/(?:AGENTS|CLAUDE|GEMINI|SKILL)\.md$/.test(path));
+  // Git goes on with the documents it already keeps (those the brain does not take), and with no other.
+  const tracked = new Set(zlist(git(root, ['ls-files', '-z', '--', '02-DOCS/wiki'])));
+  return (path) => isKnowledge(path) && (!path.startsWith('02-DOCS/wiki/') || !/\.md$/i.test(path) || tracked.has(path)
+    || path === '02-DOCS/wiki/harness/installation-plan.md');
 };
 
 // ------------------------------------------------------------------ git
@@ -923,7 +920,7 @@ function brainDue(root) {
     // and nothing sends it: said until somebody puts it back, at most every six hours.
     let block = false;
     try { block = readFileSync(join(root, '.gitignore'), 'utf8').includes(BRAIN_IGNORE); } catch { /* no file */ }
-    if (!block) return {};
+    if (!block) return existsSync(join(root, '.rsc', 'brain', 'state.json')) && existsSync(brainStore()) ? { run: true } : {};
     const told = join(root, '.rsc', '.brain-lost');
     try { if (Date.now() - statSync(told).mtimeMs < 6 * 3_600_000) return {}; } catch { /* first time */ }
     try { writeFileSync(told, ''); } catch { return {}; }

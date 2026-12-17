@@ -101,7 +101,7 @@ export function branchHasFeatureDoc(checkout) {
     const head = gitOut(checkout, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
     if (!head) return false;
     // Where no commit carries the documents (the wiki in RSC Brain), the document says whose it is.
-    if (documentNames(checkout, head)) return true;
+    if (existsSync(join(checkout, '.rsc', 'brain', 'state.json')) && documentNames(checkout, head)) return true;
     const remoteHead = gitOut(checkout, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
     const trunk = [remoteHead, 'origin/main', 'origin/master', 'main', 'master']
       .filter(Boolean)

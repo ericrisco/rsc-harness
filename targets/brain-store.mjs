@@ -27,9 +27,9 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  addressOf, describe, hashedAddress, linksOf, nativeFile, open, PART_MAX, partAddress, pathOf, pathProblem, seal, sha, split,
+  addressOf, describe, fold, hashedAddress, linksOf, nativeFile, open, PART_MAX, partAddress, pathOf, pathProblem, seal, sha, split,
 } from './brain-codec.mjs';
-import { BrainError, brainClient, haveCredential, isBrainSlug, normalizeUrl } from './brain-client.mjs';
+import { BrainError, brainClient, haveCredential, isBrainSlug, normalizeUrl, sealOf } from './brain-client.mjs';
 
 export const WIKI = '02-DOCS/wiki/';
 const MAX_FILE = 8 * 1024 * 1024;
@@ -49,6 +49,8 @@ const wikiFile = (root, path) => join(root, '02-DOCS', 'wiki', ...path.split('/'
 // Names and messages that come from the server end up in a terminal and in the model's context.
 // eslint-disable-next-line no-control-regex
 export const clean = (text, max = 160) => { const t = String(text).replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]+/g, ' ').trim(); return t.length <= max ? t : `${t.slice(0, max - 1)}…`; };
+/** A path inside a command that somebody will copy. */
+export const inShell = (path) => (/^[\p{L}\p{N}_./-]+$/u.test(path) && !path.startsWith('-') ? path : `'${clean(path, 400).replaceAll("'", "'\\''")}'`);
 const listed = (paths, max = 4) => paths.slice(0, max).map((p) => clean(p, 90)).join(', ') + (paths.length > max ? ` y ${paths.length - max} más` : '');
 
 function git(root, args, { input, raw = false } = {}) {
@@ -73,16 +75,18 @@ export function declared(root) {
   } catch { return null; }
 }
 
-const blank = () => ({ v: 1, url: null, brain: null, stamp: null, items: {}, files: {}, ignored: {}, notices: [], head: null, canWrite: null, lastOk: null, lastError: null });
+const blank = () => ({ v: 1, url: null, brain: null, stamp: null, items: {}, files: {}, unsent: {}, ignored: {}, notices: [], head: null, canWrite: null, lastOk: null, lastError: null });
 
 export function readState(root) {
   try {
     const s = JSON.parse(readFileSync(stateFile(root), 'utf8'));
-    return s && s.v === 1 ? { ...blank(), ...s } : null;
+    if (s?.v !== 1) return null;
+    const files = Object.fromEntries(Object.entries(s.files || {}).filter(([p, r]) => !pathProblem(p) && Array.isArray(r?.pages)));
+    return { ...blank(), ...s, files, head: /^[0-9a-f]{40,64}$/.test(s.head) ? s.head : null };
   } catch { return null; }
 }
 export function writeState(root, s) { atomicWrite(stateFile(root), JSON.stringify(s)); }
-export const newState = (url, brain) => ({ ...blank(), url, brain });
+export const newState = (url, brain) => ({ ...blank(), url, brain, seal: sealOf(url, brain, { create: true }) });
 
 /**
  * Connected here: the project declares a brain and this person accepted that same one on this machine.
@@ -91,8 +95,15 @@ export const newState = (url, brain) => ({ ...blank(), url, brain });
 export function connection(root) {
   const want = declared(root);
   if (!want) return null;
-  const s = readState(root);
+  const s = accepted(root);
   return s && s.url === want.url && s.brain === want.brain ? { ...want, state: s } : null;
+}
+
+/** The state of a copy that somebody connected on this machine, whatever the project declares now. */
+export function accepted(root) {
+  for (const p of [['.rsc'], ['.rsc', 'brain'], ['.rsc', 'brain', 'base']]) { try { if (!lstatSync(join(root, ...p)).isDirectory()) return null; } catch { /* not made yet */ } }
+  const s = readState(root);
+  return s && typeof s.url === 'string' && typeof s.brain === 'string' && s.seal && s.seal === sealOf(s.url, s.brain) ? s : null;
 }
 
 /** Is this path (from the project root) kept by the brain in this project? Git sync leaves those alone. */
@@ -107,12 +118,12 @@ const keep = (root, text) => {
   return id;
 };
 const kept = (root, id) => {
-  if (!id) return null;
+  if (!/^[0-9a-f]{64}$/.test(id ?? '')) return null;
   try { const t = readFileSync(join(dirOf(root), 'base', id), 'utf8'); return sha(t) === id ? t : null; } catch { return null; }
 };
 
 function sweepBases(root, s) {
-  const used = new Set(Object.values(s.files).flatMap((r) => [r.local, r.served, r.remote, r.asleep]));
+  const used = new Set([...Object.values(s.unsent || {}), ...Object.values(s.files).flatMap((r) => [r.local, r.served, r.remote, r.asleep])]);
   const dir = join(dirOf(root), 'base');
   let names = [];
   try { names = readdirSync(dir); } catch { return; }
@@ -135,7 +146,7 @@ async function withLock(root, wait, body) {
         let alive = true;
         if (pid) { try { process.kill(pid, 0); } catch (x) { alive = x.code === 'EPERM'; } } else alive = age < 5_000;
         if (!alive || age > LOCK_STALE_MS) { unlinkSync(lock); continue; }
-      } catch { continue; }
+      } catch { /* gone, or not readable: wait like for any other */ }
       if (Date.now() >= until) return null;
       await new Promise((r) => { setTimeout(r, 40); });
     }
@@ -190,11 +201,11 @@ function opensPrivate(text) {
 }
 
 /** Throws unless the file would land inside the wiki through real folders only. */
-function safeTarget(root, path) {
+function safeTarget(root, path, base = ['02-DOCS', 'wiki']) {
   const problem = pathProblem(path);
   if (problem) throw new Error(problem);
   let at = root;
-  for (const part of ['02-DOCS', 'wiki', ...path.split('/').slice(0, -1)]) {
+  for (const part of [...base, ...path.split('/').slice(0, -1)]) {
     at = join(at, part);
     let st = null;
     try { st = lstatSync(at); } catch { mkdirSync(at); continue; }
@@ -214,11 +225,12 @@ function put(ctx, path, text, expected) {
   return true;
 }
 
+const aside = (root, where, path) => safeTarget(root, path, ['.rsc', 'brain', where]);
+
 function setAside(root, where, path) {
   const from = wikiFile(root, path);
   if (!existsSync(from)) return;
-  const to = join(dirOf(root), where, ...path.split('/'));
-  mkdirSync(dirname(to), { recursive: true });
+  const to = safeTarget(root, path, ['.rsc', 'brain', where]);
   renameSync(from, to);
   for (let d = dirname(from); d.length > join(root, '02-DOCS', 'wiki').length; d = dirname(d)) { try { rmdirSync(d); } catch { break; } }
 }
@@ -292,8 +304,11 @@ function settleHunks(path, text, tag) {
       if (!a || !b || a[1] !== b[1]) return null;
       out.push(...(a[2] >= b[2] ? mine : theirs));
     } else if (union || !base.length) {
+      // Both additions stay whole: a line they share belongs to each of them. Only in a flat list, where every
+      // line stands alone, is the same line twice one too many.
+      const flat = [...mine, ...theirs].every((x) => !x.trim() || /^(?:[-*] |\|)/.test(x));
       const mineSet = new Set(mine.map((x) => x.trimEnd()).filter(Boolean));
-      const extra = theirs.filter((x) => !mineSet.has(x.trimEnd()));
+      const extra = (flat ? theirs.filter((x) => !mineSet.has(x.trimEnd())) : theirs).join('');
       if (union && base.length) {
         // A log where one of the two rewrote a line: the rewrite wins over the old text, and both additions stay.
         const b = base.join('');
@@ -301,8 +316,9 @@ function settleHunks(path, text, tag) {
         if (!m.startsWith(b) && !t.startsWith(b)) return null;
         out.push(...(m.startsWith(b) ? [t, m.slice(b.length)] : [m, t.slice(b.length)]));
       } else {
-        const m = mine.join('');
-        out.push(m, extra.length && m && !m.endsWith('\n') ? '\n' : '', ...extra);
+        const m = mine.join(''); const t = theirs.join('');
+        const add = t.includes(m) ? null : m.includes(t) ? '' : extra;
+        if (add === null) out.push(t); else out.push(m, add && m && !m.endsWith('\n') ? '\n' : '', add);
       }
     } else return null;
   }
@@ -390,15 +406,21 @@ async function pull(ctx) {
     arrived.push({ path: lost ? k.path : pathOf(pages[0].address, meta), text, pages, meta: lost ? k.rec.remoteMeta : meta });
   }
   arrived.sort((a, b) => (a.path < b.path ? -1 : 1));
-  const taken = new Map(Object.entries(s.files).map(([p, r]) => [p.toLowerCase(), r.pages[0]?.id ?? null]));
+  const taken = new Map(Object.entries(s.files).map(([p, r]) => [fold(p), r.pages[0]?.id ?? null]));
   const blocked = [];
   for (const f of arrived) {
     const id = f.pages[0].id;
     let problem = pathProblem(f.path);
-    const other = taken.get(f.path.toLowerCase());
+    const other = taken.get(fold(f.path));
     if (!problem && other && other !== id) problem = 'se llama igual que otro fichero en este sistema';
-    if (!problem) { try { applyRemote(ctx, f); taken.set(f.path.toLowerCase(), id); } catch (e) { problem = e.message; } }
-    if (problem) { for (const p of f.pages) s.ignored[p.id] = p.rev; blocked.push(`${clean(f.path, 80)} (${clean(problem, 80)})`); }
+    if (!problem) { try { applyRemote(ctx, f); taken.set(fold(f.path), id); } catch (e) { problem = e.message; } }
+    if (problem) {
+      for (const p of f.pages) s.ignored[p.id] = p.rev;
+      // A file we have and cannot bring up to date does not go up either, and does not stop the others.
+      const rec = known.get(id)?.rec;
+      if (!rec || rec.blocked !== problem) blocked.push(`${clean(f.path, 80)} (${clean(problem, 80)})`);
+      if (rec) rec.blocked = clean(problem, 200);
+    } else delete s.files[f.path]?.blocked;
   }
   if (blocked.length) note(s, `No he traído ${listed(blocked, 3)}.`);
   for (const [id, x] of fetched) if (x.meta?.piece && !claimed.has(id) && !known.has(id)) s.ignored[id] = x.page.revision;
@@ -410,6 +432,9 @@ async function pull(ctx) {
   ctx.moved = false;
 }
 
+/** The versions this copy agreed on before: what git puts back is one of them. */
+const pastOf = (rec) => (rec ? [...new Set([rec.local, rec.remote, ...(rec.past || [])])].filter(Boolean).slice(0, 30) : []);
+
 /** One file as the brain has it now, met with what is here. */
 function applyRemote(ctx, { path, text, pages, meta }) {
   const { root, s } = ctx;
@@ -417,7 +442,7 @@ function applyRemote(ctx, { path, text, pages, meta }) {
   const oldPath = Object.keys(s.files).find((p) => s.files[p].pages[0]?.id === pages[0].id);
   let rec = oldPath ? s.files[oldPath] : null;
   if (rec && oldPath !== path) { // moved in the web, or renamed on another machine
-    if (readLocal(root, path) && path.toLowerCase() !== oldPath.toLowerCase()) throw new Error(`aquí ya hay otro fichero con ese nombre; el suyo sigue en ${oldPath}`);
+    if (readLocal(root, path) && fold(path) !== fold(oldPath)) throw new Error(`aquí ya hay otro fichero con ese nombre; el suyo sigue en ${oldPath}`);
     const from = wikiFile(root, oldPath);
     if (existsSync(from)) { renameSync(from, safeTarget(root, path)); ctx.did.moved.push(path); }
     delete s.files[oldPath];
@@ -427,13 +452,12 @@ function applyRemote(ctx, { path, text, pages, meta }) {
   const local = readLocal(root, path);
   if (local?.problem) throw new Error(local.problem);
   const mine = local ? local.text : null;
-  const settle = (served, localSha) => { s.files[path] = { pages, remote, served, local: localSha, remoteMeta: meta, ...(rec?.asleep ? { asleep: rec.asleep } : {}) }; };
+  const settle = (served, localSha) => { s.files[path] = { pages, remote, served, local: localSha, remoteMeta: meta, past: pastOf(rec), ...(rec?.asleep ? { asleep: rec.asleep } : {}) }; };
   const clash = (served, localSha) => {
     const had = rec?.conflict?.sha === remote;
     settle(served, localSha);
     s.files[path].conflict = { sha: remote };
-    const aside = join(dirOf(root), 'conflicts', ...path.split('/'));
-    atomicWrite(aside, text);
+    atomicWrite(aside(root, 'conflicts', path), text);
     if (!had) ctx.did.conflicts.push(path);
   };
 
@@ -444,7 +468,7 @@ function applyRemote(ctx, { path, text, pages, meta }) {
     const rel = `${WIKI}${path}`;
     if (inHistory(root, rel, text)) { settle(remote, remote); return; } // ours is the newer one: it goes up
     if (!introducesRedaction(mine, text) && git(root, ['ls-files', '--', rel]) && git(root, ['diff', '--quiet', 'HEAD', '--', rel]) !== null) {
-      atomicWrite(join(dirOf(root), 'replaced', ...path.split('/')), mine);
+      atomicWrite(aside(root, 'replaced', path), mine);
       if (put(ctx, path, text, mine)) { settle(remote, remote); ctx.did.replaced.push(path); }
       return;
     }
@@ -459,6 +483,7 @@ function applyRemote(ctx, { path, text, pages, meta }) {
   if (mineSha === remote) { settle(remote, remote); return; }
   const dirty = mineSha !== was.local;
   const base = kept(root, was.served);
+  if (onlyRedacted(mine, text)) { settle(remote, keep(root, mine)); return; } // ours, as the brain keeps it
   if (was.unverified && introducesRedaction(mine, text)) { clash(was.served, was.local); return; }
   if (!dirty && was.local === was.served) {
     if (put(ctx, path, text, mine)) { settle(remote, remote); ctx.did.pulled.push(path); }
@@ -477,13 +502,19 @@ function inHistory(root, rel, text) {
   if (!blob) return false;
   const revs = (git(root, ['log', '-n', '50', '--format=%H', '--', rel]) || '').split('\n').filter(Boolean);
   if (!revs.length) return false;
-  const blobs = git(root, ['cat-file', '--batch-check=%(objectname)'], { input: revs.map((r) => `${r}:${rel}`).join('\n') }) || '';
+  const blobs = git(root, ['cat-file', '--batch-check=%(objectname)'], { input: revs.map((r) => `${r}:./${rel}`).join('\n') }) || '';
   return blobs.split('\n').includes(blob);
 }
 
 /** Retired or purged in the brain: out of the wiki here too, with a copy, unless somebody was editing it. */
 function retiredThere(ctx, byId) {
   const { root, s } = ctx;
+  // Retired is something somebody says of a page. Many that are simply not there is a server that lost them.
+  const all = Object.values(s.files).filter((r) => r.pages.length);
+  const lost = all.filter((r) => !byId.has(r.pages[0].id)).length;
+  if (!ctx.accept && lost && (lost === all.length || (lost > 3 && lost > all.length / 10))) {
+    throw new BrainError(`En Brain faltan de golpe ${lost} de ${all.length} documentos. No he tocado los de aquí. Si los habéis borrado a propósito: rsc brain sync --accept-removals. Si el servidor es nuevo o ha perdido datos, vuelve a subirlos: rsc brain connect --move`, { status: 409, code: 'vanished' });
+  }
   for (const [path, rec] of Object.entries(s.files)) {
     if (!rec.pages.length) continue;
     const item = byId.get(rec.pages[0].id);
@@ -519,7 +550,7 @@ function scan(ctx) {
     const id = sha(r.text);
     if (!rec || !rec.pages.length) { if (rec?.held === id) continue; fresh.push({ path, text: r.text, id }); continue; }
     if (id === rec.local) { if (rec.conflict && !rec.conflict.retired && rec.remote === id) delete rec.conflict; if (Date.now() - st.mtimeMs > 2000) rec.mark = mark; delete rec.asleep; continue; }
-    if (rec.conflict || rec.held === id || rec.asleep === id) continue;
+    if (rec.conflict || rec.blocked || rec.held === id || rec.asleep === id) continue;
     edited.push({ path, text: r.text, id, rec });
   }
   for (const [path, rec] of Object.entries(s.files)) {
@@ -550,6 +581,12 @@ function headOf(root) {
   return git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
 }
 
+/** Somebody committed or staged exactly this text: git has it, on whatever branch. */
+function inGitAlready(root, text) {
+  const id = git(root, ['hash-object', '--stdin'], { input: text });
+  return Boolean(id) && git(root, ['cat-file', '-e', id]) !== null;
+}
+
 /** Files git put back when the branch changed are not edits, and files it took away are not deletions. */
 function gitMoved(ctx, changes) {
   const { root, s } = ctx;
@@ -557,19 +594,36 @@ function gitMoved(ctx, changes) {
   const jumped = Boolean(head && s.head && head !== s.head && git(root, ['diff', '--name-only', s.head, head, '--', WIKI]) !== '');
   const back = jumped && git(root, ['merge-base', '--is-ancestor', s.head, head]) === null;
   ctx.jumped = jumped;
+  ctx.back = back;
+  ctx.headBefore = s.head;
   if (head) ctx.head = head;
   const tracked = new Map();
-  if (changes.edited.length && (back || changes.edited.some((e) => e.rec.asleep))) {
+  const older = (e) => s.unsent?.[e.path] !== e.id && (back || e.rec.past?.includes(e.id));
+  if (changes.edited.some((e) => older(e) || e.rec.asleep) || (jumped && Object.keys(s.unsent || {}).length)) {
     const out = git(root, ['ls-files', '-s', '-z', '--', WIKI]) || '';
     for (const l of out.split('\0').filter(Boolean)) { const [info, p] = l.split('\t'); tracked.set(p, info.split(' ')[1]); }
+  }
+  // Git came in over a file it ignored, with what was written here and had not gone up: that goes back.
+  for (const [path, id] of Object.entries(s.unsent || {})) {
+    const rec = s.files[path];
+    const now = rec?.pages.length && !rec.conflict ? readLocal(root, path)?.text : undefined;
+    if (now === undefined || sha(now) === id) continue;
+    if (!jumped) { if (sha(now) === rec.local) delete s.unsent[path]; continue; } // undone by hand
+    const text = kept(root, id);
+    const put0 = sha(now) === rec.local || tracked.get(`${WIKI}${path}`) === git(root, ['hash-object', '--', `${WIKI}${path}`]);
+    if (text === null || !put0 || inGitAlready(root, text)) continue;
+    try { if (!put(ctx, path, text, now)) continue; } catch { continue; }
+    delete rec.asleep;
+    const e = changes.edited.find((x) => x.path === path);
+    if (e) Object.assign(e, { text, id }); else changes.edited.push({ path, text, id, rec });
   }
   const edited = [];
   for (const e of changes.edited) {
     const blob = tracked.get(`${WIKI}${e.path}`);
-    if (blob && back && git(root, ['hash-object', '--', `${WIKI}${e.path}`]) === blob) { e.rec.asleep = keep(root, e.text); continue; }
+    if (blob && older(e) && git(root, ['hash-object', '--', `${WIKI}${e.path}`]) === blob) { e.rec.asleep = keep(root, e.text); continue; }
     if (e.rec.asleep) { // edited on top of the old version: only that edit counts
       const merged = merge3(e.path, kept(root, e.rec.asleep) ?? '', e.text, kept(root, e.rec.local) ?? '');
-      if (merged === null) { e.rec.conflict = { sha: e.rec.remote }; delete e.rec.asleep; ctx.did.conflicts.push(e.path); atomicWrite(join(dirOf(root), 'conflicts', ...e.path.split('/')), kept(root, e.rec.local) ?? ''); continue; }
+      if (merged === null) { e.rec.conflict = { sha: e.rec.remote }; delete e.rec.asleep; ctx.did.conflicts.push(e.path); atomicWrite(aside(root, 'conflicts', e.path), kept(root, e.rec.local) ?? ''); continue; }
       if (merged !== e.text && !put(ctx, e.path, merged, e.text)) continue;
       delete e.rec.asleep;
       if (sha(merged) === e.rec.local) continue;
@@ -586,26 +640,46 @@ function missing(ctx, changes) {
   const { gone, fresh } = changes;
   const renamed = [];
   const restored = [];
+  // A rename committed on the way forward is as good as one just made. Between branches it is not: it would flap.
+  const moved = ctx.jumped && !ctx.back && gone.length && fresh.length
+    ? (git(root, ['diff', '--name-status', '-M100%', '-z', ctx.headBefore, ctx.head, '--', WIKI]) || '').split('\0') : [];
+  const committed = (from, to) => moved.some((x, i) => x === 'R100' && moved[i + 1].endsWith(WIKI + from) && moved[i + 2].endsWith(WIKI + to));
+  // Those that are the same text to the letter first: what is left over tells whether a near one is the only one.
+  const exactly = new Map();
+  for (const g of gone) {
+    const same = g.rec.conflict ? [] : fresh.filter((f) => f.id === g.rec.local);
+    if (same.length === 1 && (!ctx.jumped || committed(g.path, same[0].path)) && ![...exactly.values()].includes(same[0])) exactly.set(g, same[0]);
+  }
+  const only = gone.length - exactly.size === 1 && fresh.length - exactly.size === 1;
   for (const g of gone) {
     const was = kept(root, g.rec.local);
-    let to = null;
-    if (!ctx.jumped && !g.rec.conflict) {
-      const exact = fresh.filter((f) => f.id === g.rec.local);
-      if (exact.length === 1) [to] = exact;
-      else if (!exact.length && was && was.length > 200) {
-        const near = fresh.filter((f) => similar(was, f.text) >= 0.7);
-        if (near.length === 1) [to] = near;
+    let to = exactly.get(g) || null;
+    if (!to && !ctx.jumped && !g.rec.conflict) {
+      if (was && was.length > 200 && !fresh.some((f) => f.id === g.rec.local)) {
+        // Documents from one template look alike, so looking alike is not enough: the same name in another
+        // folder, or the only one that left and the only one that came and nearly the same text.
+        const name = (p) => p.split('/').pop();
+        const taken = [...exactly.values()];
+        const near = fresh.filter((f) => !taken.includes(f) && similar(was, f.text) >= (name(f.path) === name(g.path) ? 0.7 : only ? 0.9 : 2));
+        if (near.length === 1) { [to] = near; note(s, `Entiendo que ${clean(g.path, 90)} se llama ahora ${clean(to.path, 90)}, y así lo muevo en Brain.`); }
       }
     }
     if (to) { fresh.splice(fresh.indexOf(to), 1); renamed.push({ ...to, from: g.path, rec: g.rec }); continue; }
+    const last = kept(root, s.unsent?.[g.path]) ?? was; // what was written here and had not gone up yet
     if (was === null) { delete s.files[g.path]; s.stamp = null; ctx.again = true; continue; } // no copy left: read it again
-    try { if (put(ctx, g.path, was, null)) restored.push(g.path); } catch (e) { note(s, `No he podido reponer ${clean(g.path)}: ${clean(e.message)}.`); }
+    try { if (put(ctx, g.path, last, null)) { restored.push(g.path); if (last !== was) ctx.again = true; } } catch (e) { note(s, `No he podido reponer ${clean(g.path)}: ${clean(e.message)}.`); }
+  }
+  for (const [path, id] of Object.entries(s.unsent || {})) { // new ones that never went up, taken away by a change of branch
+    if (s.files[path] || existsSync(wikiFile(root, path))) continue;
+    const text = ctx.jumped ? kept(root, id) : null;
+    try { if (text !== null && put(ctx, path, text, null)) { restored.push(path); ctx.again = true; } } catch { /* the copy stays in base */ }
+    delete s.unsent[path];
   }
   if (restored.length) {
     ctx.did.restored.push(...restored);
     if (!ctx.jumped) {
       note(s, `Faltaba${restored.length > 1 ? 'n' : ''} ${listed(restored)} y lo he repuesto: borrar un fichero aquí no lo borra en Brain. `
-        + `Para retirarlo de verdad: rsc brain rm ${clean(restored[0], 90)}`);
+        + `Para retirarlo de verdad: rsc brain rm ${inShell(restored[0])}`);
     }
   }
   return renamed;
@@ -706,6 +780,23 @@ function batches(plans) {
   return out;
 }
 
+/**
+ * Every version written here that has not gone up yet, kept apart. Git overwrites ignored files without a word
+ * when a branch that still tracks them comes in, and with no server this is the only other copy.
+ */
+function remember(root, s) {
+  const { fresh, edited } = scan({ root, s });
+  const now = [...fresh, ...edited];
+  s.unsent ||= {};
+  if (!now.length) return;
+  const tracked = new Map((git(root, ['ls-files', '-s', '-z', '--', WIKI]) || '').split('\0').filter(Boolean).map((l) => { const [info, p] = l.split('\t'); return [p, info.split(' ')[1]]; }));
+  for (const c of now) {
+    const blob = tracked.get(`${WIKI}${c.path}`);
+    if (blob && git(root, ['hash-object', '--', `${WIKI}${c.path}`]) === blob) continue; // git put it there, and has it
+    s.unsent[c.path] = keep(root, c.text);
+  }
+}
+
 async function push(ctx, sending) {
   const { root, s } = ctx;
   const changes = scan(ctx);
@@ -720,7 +811,7 @@ async function push(ctx, sending) {
   }
   ctx.coming = new Map(todo.map((t) => [t.path, t.rec ? t.rec.pages[0].address : addressOf(t.path)]));
   const plans = todo.map((t) => plan(ctx, t)).filter(Boolean);
-  for (const b of batches(plans)) {
+  for (const b of ctx.solo ? plans.flatMap((p) => batches([p])) : batches(plans)) {
     const done = await sendBatch(ctx, b);
     writeState(root, s);
     if (!done) { ctx.again = true; break; }
@@ -750,7 +841,12 @@ async function sendBatch(ctx, b) {
     }
     s.canWrite = true;
   } catch (e) {
-    if (e.code === 'page_changed' || e.code === 'request_key_reused') { s.stamp = null; return false; }
+    if (e.code === 'page_changed' || e.code === 'request_key_reused') {
+      s.stamp = null;
+      if (!ctx.solo) return false;
+      for (const p of b.plans) ctx.refused.set(p.path, 'ha cambiado allí y no consigo juntar las dos versiones'); // the rest goes on
+      return true;
+    }
     if (e.status === 400 && e.problems) return refusedOps(ctx, b, e);
     if (e.status === 403 || e.code === 'brain_archived') { s.canWrite = false; s.deniedAt = Date.now(); ctx.recheck = false; return false; }
     if (e.status === 413 || e.status === 400) {
@@ -791,7 +887,9 @@ async function settle(ctx, plans) {
     const remote = keep(root, text);
     const local = keep(root, p.text);
     if (p.from) delete s.files[p.from];
+    if (s.unsent) { delete s.unsent[p.path]; if (p.from) delete s.unsent[p.from]; } // written meanwhile: the next sync sees it
     s.files[p.path] = {
+      past: pastOf(p.rec),
       pages: pages.map((x, i) => ({ id: x.id, address: x.address, rev: x.revision, len: opened[i].chunk.length })),
       remote, served: remote, local,
       remoteMeta: opened[0].meta || { path: p.path, piece: false, sum: null, parts: p.pages.slice(1).map((x) => x.address) },
@@ -830,6 +928,10 @@ function refusedOps(ctx, b, e) {
 
 // ------------------------------------------------------------------ one sync
 
+// What the server writes is shown by the command, to a person who asked. The notices go to the model as the
+// harness's own words, so they carry none of it.
+const why = (e) => (e.code === 'vanished' ? e.message : ({ 403: 'no tienes permiso', 404: 'ese cerebro ya no está', 413: 'es demasiado grande' })[e.status] || `error ${Number(e.status) || 0}`);
+
 const sentence = {
   pulled: (f) => `Traído${f.length > 1 ? 's' : ''} de Brain: ${listed(f)}.`,
   merged: (f) => `Tu cambio y el de otra persona se han juntado en ${listed(f)}.`,
@@ -839,10 +941,27 @@ const sentence = {
   replaced: (f) => `Brain tenía otra versión de ${listed(f)} y la he puesto aquí. La de este repositorio sigue en git y en .rsc/brain/replaced/.`,
   retired: (f) => `Retirado${f.length > 1 ? 's' : ''} en Brain: ${listed(f)}. Queda una copia en .rsc/brain/retired/.`,
   held: (f) => `En Brain esperan el visto bueno de un curador: ${listed(f)}. Aquí ya tienes tu versión.`,
-  redacted: (f) => `Brain ha tachado algo que parece un secreto en ${listed(f)}. Aquí sigue tu texto; mira si ese dato debe estar en el wiki.`,
+  redacted: (f) => `Brain ha tachado algo que parece un secreto en ${listed(f)}. Aquí sigue tu texto, y es la única copia entera; mira si ese dato debe estar en el wiki.`,
   conflicts: (f) => `Dos cambios chocan en ${listed(f)}. Aquí sigue tu versión y la de Brain está en .rsc/brain/conflicts/${clean(f[0], 90)}. `
-    + `Junta las dos en el fichero y di: rsc brain resolve ${clean(f[0], 90)} (o con --mine / --theirs para quedarte con una).`,
+    + `Junta las dos en el fichero y di: rsc brain resolve ${inShell(f[0])} (o con --mine / --theirs para quedarte con una).`,
 };
+
+export const ignorePath = (path) => `!/${WIKI}${path.normalize('NFC').replace(/[\\*?[\]!#]/g, '\\$&').replace(/ $/, '\\ ')}`;
+
+/** A document the brain does not take goes by git, like before: the block in `.gitignore` learns its name. */
+function keepInGit(root, paths) {
+  if (!paths.length) return;
+  try {
+    const file = join(root, '.gitignore');
+    const text = readFileSync(file, 'utf8');
+    const eol = text.includes('\r\n') ? '\r\n' : '\n';
+    const lines = text.split(/\r?\n/);
+    const end = lines.indexOf('# rsc-brain:end', lines.indexOf('# rsc-brain:start') + 1);
+    if (end < 0 || !lines.includes(`/${WIKI}**/*.md`)) return;
+    const add = paths.map(ignorePath).filter((l) => !lines.includes(l));
+    if (add.length) { lines.splice(end, 0, ...add); atomicWrite(file, lines.join(eol)); }
+  } catch { /* no file, or not ours to write: the notice was given anyway */ }
+}
 
 const emptyDid = () => Object.fromEntries(Object.keys(sentence).map((k) => [k, []]));
 
@@ -851,17 +970,20 @@ const emptyDid = () => Object.fromEntries(Object.keys(sentence).map((k) => [k, [
  * sync holds the lock, or `{ error }` when the brain could not be reached (nothing is lost: what is
  * pending is found again next time, because it is worked out from the files and not from a queue).
  */
-export async function sync(root, { pushing = true, wait = 0, patience = 0, deadline = Infinity, timeout = 30_000, env = process.env, fetchImpl, full = false, recheck = false, now = Date.now, client: given } = {}) {
+export async function sync(root, { pushing = true, wait = 0, patience = 0, deadline = Infinity, timeout = 30_000, env = process.env, fetchImpl, full = false, accept = false, recheck = false, now = Date.now, client: given } = {}) {
   const c = connection(root);
   if (!c) return { error: 'not-connected' };
   return withLock(root, wait, async () => {
     const s = readState(root) || c.state;
     const client = given || brainClient({ url: c.url, brain: c.brain, env, timeout, patience, deadline, fetchImpl });
-    const ctx = { root, s, client, did: emptyDid(), refused: new Map(), alternative: new Set(), coming: new Map(), now, recheck, full };
+    const ctx = { root, s, client, did: emptyDid(), refused: new Map(), alternative: new Set(), coming: new Map(), now, recheck, full, accept };
     let error = null;
     try {
+      remember(root, s);
+      writeState(root, s);
       for (let i = 0; i < 6; i++) {
         ctx.again = false;
+        ctx.solo = i >= 3;
         await pull(ctx);
         ctx.full = false;
         writeState(root, s);
@@ -877,17 +999,18 @@ export async function sync(root, { pushing = true, wait = 0, patience = 0, deadl
       error = e;
       s.lastError = clean(e.message, 300);
       if (!(e instanceof BrainError)) note(s, `La sincronización con Brain ha fallado: ${clean(e.message)}. Tus ficheros siguen aquí.`);
-      else if (e.status === 401) { if (s.outage !== 'signin') { s.outage = 'signin'; note(s, clean(e.message, 300)); } }
-      else if (!e.transient) { if (s.outage !== e.code) { s.outage = e.code; note(s, `Brain no deja sincronizar: ${clean(e.message, 300)}`); } }
-      else if (e.code !== 'deadline' && !s.outage) { s.outage = 'offline'; note(s, `${clean(e.message)} Sigo trabajando con los ficheros de aquí; lo pendiente subirá cuando vuelva.`); }
+      else if (e.status === 401) { if (s.outage !== 'signin') { s.outage = 'signin'; note(s, `No hay una sesión que valga en ${c.url}. Entra otra vez: rsc brain login ${c.url}`); } }
+      else if (!e.transient) { if (s.outage !== e.code) { s.outage = e.code; note(s, `Brain no deja sincronizar (${why(e)}). Tus ficheros siguen aquí. Lo que dice el servidor: rsc brain status`); } }
+      else if (e.code !== 'deadline' && !s.outage) { s.outage = 'offline'; note(s, `Brain no responde en ${c.url}. Sigo trabajando con los ficheros de aquí; lo pendiente subirá cuando vuelva.`); }
     }
     s.refused = Object.fromEntries([...ctx.refused].map(([p, m]) => [p, clean(m, 200)]));
     const newRefused = Object.keys(s.refused).filter((p) => !(s.refusedTold || []).includes(p));
-    if (newRefused.length) note(s, `Brain no acepta ${listed(newRefused)}: ${s.refused[newRefused[0]]} Sigue aquí.`);
+    if (newRefused.length) note(s, `Brain no acepta ${listed(newRefused)}. Sigue aquí; el motivo, con: rsc brain status`);
     s.refusedTold = Object.keys(s.refused);
     const left = Object.keys(s.skipped || {}).filter((p) => !(s.skippedTold || []).includes(p));
     if (left.length) note(s, `No sube${left.length > 1 ? 'n' : ''} a Brain ${listed(left)}: ${s.skipped[left[0]]}. Sigue aquí.`);
     s.skippedTold = Object.keys(s.skipped || {});
+    keepInGit(root, [...Object.keys(s.skipped || {}), ...Object.keys(s.refused)]);
     for (const [k, files] of Object.entries(ctx.did)) if (files.length) { const t = sentence[k]([...new Set(files)]); if (t) note(s, t); }
     writeState(root, s);
     return { ...ctx.did, pending: scanPending(root, s), skipped: s.skipped || {}, refused: s.refused, error };
@@ -939,6 +1062,7 @@ export function status(root) {
     files: s ? Object.values(s.files).filter((r) => r.pages.length).length : walk(root).size,
     pending: local ? [...local.fresh, ...local.edited].map((x) => x.path).sort() : [],
     waiting: of((r) => r.held), conflicts: of((r) => r.conflict),
+    blocked: Object.fromEntries(of((r) => r.blocked).map((p) => [p, s.files[p].blocked])),
     skipped: local ? scanSkipped(root) : {}, refused: s?.refused || {},
     readOnly: s?.canWrite === false,
     lastSync: s?.lastOk ?? null, lastError: s?.lastError ?? null,
@@ -968,7 +1092,7 @@ export async function resolveConflict(root, given, how = 'mine', opts = {}) {
     } else if (how === 'theirs') {
       const theirs = kept(root, rec.remote);
       if (theirs === null) return { error: 'No tengo la versión de Brain a mano. Prueba: rsc brain sync' };
-      if (text !== null) atomicWrite(join(dirOf(root), 'replaced', ...path.split('/')), text);
+      if (text !== null) atomicWrite(aside(root, 'replaced', path), text);
       atomicWrite(safeTarget(root, path), theirs);
       Object.assign(rec, { local: rec.remote, served: rec.remote });
       delete rec.conflict;
@@ -996,7 +1120,7 @@ export async function retire(root, given, opts = {}) {
     const s = readState(root);
     const rec = s.files[path];
     if (!rec?.pages.length) return { error: `${path} no está en Brain.` };
-    if (rec.conflict) return { error: `${path} tiene un choque sin resolver: rsc brain resolve ${path}` };
+    if (rec.conflict) return { error: `${path} tiene un choque sin resolver: rsc brain resolve ${inShell(path)}` };
     const client = opts.client || brainClient({ url: c.url, brain: c.brain, env: opts.env, patience: 10_000, fetchImpl: opts.fetchImpl });
     const ops = rec.pages.map((p) => ({ op: 'status', address: p.address, status: 'retired', reason: 'Retired from the project’s working copy.' }));
     const body = { title: `Retire 02-DOCS/wiki/${path}`.slice(0, 190), reason: 'Retired on purpose (rsc brain rm).', ops, agent: 'rsc-harness' };
@@ -1035,9 +1159,12 @@ export function joinFromMain(root) {
     const served = kept(main, rec.served);
     const remote = kept(main, rec.remote);
     if (!rec.pages.length || rec.conflict || text === null || served === null || remote === null) continue;
-    try { if (!readLocal(root, path)) atomicWrite(safeTarget(root, path), text); } catch { continue; }
+    const mine = readLocal(root, path);
+    try { if (!mine) atomicWrite(safeTarget(root, path), text); } catch { continue; }
     [text, served, remote].forEach((t) => keep(root, t));
-    s.files[path] = { pages: rec.pages, remote: rec.remote, served: rec.served, local: rec.local, remoteMeta: rec.remoteMeta };
+    s.files[path] = { pages: rec.pages, remote: rec.remote, served: rec.served, local: rec.local, remoteMeta: rec.remoteMeta, past: rec.past };
+    // The branch brought its own version: an old one, not something written here.
+    if (mine?.text !== undefined && sha(mine.text) !== rec.local) s.files[path].asleep = keep(root, mine.text);
   }
   writeState(root, s);
   return true;
@@ -1050,16 +1177,36 @@ const STALE_OFFER_MS = 6 * 3_600_000;
 /** One line for whoever opens a project whose wiki lives in a brain they have not connected to. */
 function offer(root) {
   const want = declared(root);
+  const was = accepted(root);
   const file = join(dirOf(root), 'offered');
   try { if (Date.now() - statSync(file).mtimeMs < STALE_OFFER_MS) return ''; } catch { /* never offered */ }
   atomicWrite(file, '');
+  if (was) {
+    return `Atención: esta copia está conectada a «${was.brain}» en ${was.url}, y .rsc.json dice ahora «${want.brain}» en ${want.url}. No se sincroniza con ninguno. `
+      + 'Pregunta a la persona si el cambio es suyo antes de hacer nada: conectar enviaría el wiki a ese otro servidor.';
+  }
   return `El wiki de este proyecto vive en RSC Brain (${want.url}, cerebro «${want.brain}») y esta copia no está conectada: faltan sus documentos. `
     + 'Para traerlos: rsc brain connect';
 }
 
+/** Somebody took the project back to files in git and this copy got it with a pull: what had not gone up is handed back. */
+function leftBehind(root) {
+  try { JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8')); } catch { return ''; } // half merged: it says nothing yet
+  const s = accepted(root);
+  if (!s) return '';
+  const back = [];
+  for (const [path, id] of Object.entries(s.unsent || {})) {
+    const text = kept(root, id);
+    if (text === null || readLocal(root, path)?.text === text) continue;
+    try { atomicWrite(aside(root, 'replaced', path), text); back.push(path); } catch { /* it stays in base */ }
+  }
+  renameSync(stateFile(root), join(dirOf(root), 'state.old.json'));
+  return `El wiki de este proyecto vuelve a vivir en git.${back.length ? ` Tenías cambios sin enviar en ${listed(back)}: tu versión está en .rsc/brain/replaced/. Júntala con la de ahora.` : ''}`;
+}
+
 /** Before a message: what others changed. Bounded; offline it costs one short wait and says so once. */
 export async function onRequest(root, opts = {}) {
-  if (!declared(root)) return '';
+  if (!declared(root)) return leftBehind(root);
   if (!connection(root) && !joinFromMain(root)) return offer(root);
   const started = Date.now();
   const offline = readState(root)?.outage === 'offline';
@@ -1103,6 +1250,6 @@ if (process.argv[1] && isMain()) {
   try {
     if (op === 'request') process.stdout.write(await onRequest(root));
     // A change made while one sync was under way waits its turn instead of being left for the next message.
-    else if (op === 'sync') await sync(root, { wait: 60_000, patience: 60_000 });
+    else if (op === 'sync') await sync(root, { wait: 60_000, patience: 60_000, deadline: Date.now() + 600_000 });
   } catch { /* a hook never takes the turn down */ }
 }

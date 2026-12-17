@@ -3,7 +3,7 @@
 // A credential belongs to the server it was given for (its origin) and goes nowhere else: it is kept in
 // the person's own configuration, never in the project, and a project that names another server finds no
 // credential there. Nothing here prints one.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import {
   chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
@@ -31,6 +31,8 @@ export function normalizeUrl(value) {
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && LOOPBACK.has(u.hostname))) {
     throw new Error('Brain tiene que ir por https. Solo vale http en esta misma máquina.');
   }
+  // It ends up in commands that people and agents copy.
+  if (!/^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])$/.test(u.hostname)) throw new Error('El nombre del servidor de Brain lleva caracteres que no valen.');
   if (!/^\/(?:mcp\/?)?$/.test(u.pathname) || u.search || u.hash) throw new Error('Da solo la dirección del servidor, sin ruta: https://brain.ejemplo.com');
   return u.origin;
 }
@@ -77,6 +79,22 @@ export const saveCredential = (url, credential, env = process.env) => exclusive(
   if (credential) all.servers[url] = credential; else delete all.servers[url];
   writeAll(env, all);
 });
+
+// Whoever connects a copy seals it with a key that never leaves this machine: a state file that came inside a
+// repository is nobody's permission.
+function machineKey(env, create) {
+  const file = join(dirname(credentialsFile(env)), 'brain-machine-key');
+  try { const k = readFileSync(file, 'utf8').trim(); if (/^[0-9a-f]{64}$/.test(k)) return k; } catch { /* not yet */ }
+  if (!create) return null;
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const key = randomBytes(32).toString('hex');
+  try { writeFileSync(file, `${key}\n`, { mode: 0o600, flag: 'wx' }); return key; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+  return machineKey(env, false);
+}
+export function sealOf(url, brain, { env = process.env, create = false } = {}) {
+  const key = machineKey(env, create);
+  return key && createHmac('sha256', key).update(`${url}\0${brain}`).digest('hex');
+}
 
 /** The credential of this server and of no other: the environment's only when it names the same server. */
 export function readCredential(url, env = process.env) {
@@ -209,10 +227,11 @@ export function brainClient({ url, brain, env = process.env, timeout = 30_000, p
           const first = await call(`${b}/wiki/index${stamp ? `?${new URLSearchParams({ stamp })}` : ''}`);
           if (first.unchanged) return { stamp: first.stamp, unchanged: true };
           const items = [...first.items];
-          for (let next = first.next; next;) {
+          for (let next = first.next, last = ''; next; last = next) {
             const part = await call(`${b}/wiki/index?${new URLSearchParams({ stamp: first.stamp, cursor: next })}`);
             items.push(...part.items);
             next = part.next;
+            if (next && (next === last || !part.items.length || items.length > 500_000)) throw new BrainError('El índice que da Brain no termina.', { status: 400, code: 'bad_index' });
           }
           return { stamp: first.stamp, items };
         } catch (e) {
@@ -237,6 +256,7 @@ export function brainClient({ url, brain, env = process.env, timeout = 30_000, p
         for (const p of r.pages) out.set(p.address, p);
         const again = new Set(r.rest);
         const missing = new Set(r.missing);
+        if (again.size >= ask.length) throw new BrainError('Brain no entrega las páginas que se le piden.', { status: 400, code: 'bad_read' });
         // A page that moved answers at its new address: ask for it alone to know which one it was.
         for (const a of ask) if (!out.has(a) && !again.has(a) && !missing.has(a)) { const p = await one(a); if (p) out.set(a, p); }
         todo = [...again, ...todo.slice(100)];
@@ -254,6 +274,7 @@ export function brainClient({ url, brain, env = process.env, timeout = 30_000, p
     for (let cursor = ''; cursor !== null;) {
       const r = await call(`${b}/wiki/pages?${new URLSearchParams({ limit: '100', status: 'current,stale,superseded,retired', ...(cursor ? { cursor } : {}) })}`);
       rows.push(...r.items);
+      if (r.next && (r.next === cursor || rows.length > 500_000)) throw new BrainError('El índice que da Brain no termina.', { status: 400, code: 'bad_index' });
       cursor = r.next || null;
     }
     const now = `v0:${createHash('sha256').update(JSON.stringify(rows.map((r) => [r.address, r.status, r.updatedAt]))).digest('hex')}`;

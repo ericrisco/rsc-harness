@@ -89,3 +89,8 @@ test('random edits of a large file never lose a character', () => {
     prev = s.map((p) => p.chunk);
   }
 });
+
+test('a name that some file system takes for an instruction file does not pass', () => {
+  for (const p of ['sdd/AGENT\u017f.md', '\u017f\u212aILL.md', 'harness/u\u017fer-profile.md', 'AGENTS.override.md', 'AGENTS\u200b.md', 'x/Claude.local.md']) assert.ok(pathProblem(p), p);
+  for (const p of ['agentes.md', 'sdd/skills.md', 'R&D/a b.md']) assert.equal(pathProblem(p), null, p);
+});

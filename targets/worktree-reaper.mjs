@@ -319,7 +319,8 @@ function brainHas(wtPath) {
   return (path) => {
     if (!files || !path.startsWith('02-DOCS/wiki/') || !path.endsWith('.md')) return false;
     const rec = files[path.slice('02-DOCS/wiki/'.length)];
-    if (!rec?.pages?.length || rec.conflict || rec.held) return false;
+    // `served` apart from `local`: the brain crossed something out, and the whole text is only here.
+    if (!rec?.pages?.length || rec.conflict || rec.held || rec.blocked || rec.served !== rec.local) return false;
     try { return createHash('sha256').update(readFileSync(join(wtPath, path))).digest('hex') === rec.local; } catch { return false; }
   };
 }

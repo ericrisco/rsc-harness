@@ -1058,7 +1058,11 @@ async function main() {
       return;
     }
     case 'brain':
-      process.exitCode = await runBrain(argv.slice(1));
+      process.exitCode = await runBrain(argv.slice(1), {
+        // The hooks of this project may be from a version that knows nothing about a brain: they would go on
+        // carrying the wiki through git. Refreshed before git lets go of anything.
+        refresh: async () => { for (const t of installedTargets(process.cwd())) await syncInstalled({ target: t, cwd: process.cwd() }); },
+      });
       return;
     case 'knowledge-sync': {
       // On by default; the switch is a PROJECT decision (`.no-knowledge-sync`, recorded in `.rsc.json`
