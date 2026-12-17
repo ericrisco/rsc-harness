@@ -663,10 +663,12 @@ function missing(ctx, changes) {
     let to = exactly.get(g) || null;
     if (!to && !ctx.jumped && !g.rec.conflict) {
       if (was && was.length > 200 && !fresh.some((f) => f.id === g.rec.local)) {
-        // Documents from one template look alike, so looking alike is not enough: it has to keep its name.
+        // Documents from one template look alike, so looking alike is not enough.
         const name = (p) => p.split('/').pop();
         const taken = [...exactly.values()];
-        const near = fresh.filter((f) => !taken.includes(f) && name(f.path) === name(g.path) && similar(was, f.text) >= 0.7);
+        // Another name counts when every line it had is still there: an addition, not a new copy of a template.
+        const lines = (x) => x.split('\n');
+        const near = fresh.filter((f) => !taken.includes(f) && similar(was, f.text) >= 0.7 && (name(f.path) === name(g.path) || holds(lines(f.text), lines(was))));
         if (near.length === 1) { [to] = near; note(s, `Entiendo que ${clean(g.path, 90)} se llama ahora ${clean(to.path, 90)}, y así lo muevo en Brain.`); }
       }
     }
@@ -1213,8 +1215,8 @@ function leftBehind(root) {
   try { JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8')); } catch { return ''; } // half merged: it says nothing yet
   const s = accepted(root);
   if (!s) return '';
-  // Only a commit that comes after the connected one says so. An older branch is a visit: it changes nothing.
-  if (!s.head || git(root, ['merge-base', '--is-ancestor', s.head, 'HEAD']) === null) return '';
+  // Only a history where the project once named its brain says so. A branch from before connecting is a visit.
+  if (!git(root, ['log', '-1', '--format=%H', '-G"knowledge"', 'HEAD', '--', '.rsc.json'])) return '';
   const back = [];
   for (const [path, id] of Object.entries(s.unsent || {})) {
     const text = kept(root, id);

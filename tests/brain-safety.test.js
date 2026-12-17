@@ -257,3 +257,23 @@ test('a visit to a branch from before connecting leaves the copy connected', asy
   await p.request(); await p.sync();
   assert.ok(p.state()); assert.match(p.read('a.md'), /sin enviar/); assert.match(brain.page('a').body, /sin enviar/);
 });
+
+test('the way back to git hands the text back also after a rebase', async (t) => {
+  const { project, brain, teammate } = await lab(t);
+  const a = project({ 'a.md': 'v1\n' }); await a.connect(); a.git('commit', '-qm', 'to brain');
+  const b = teammate('b', a); await b.connect(); await b.sync();
+  writeFileSync(join(b.root, 'nota.txt'), 'n\n'); b.git('add', 'nota.txt'); b.git('commit', '-qm', 'local'); await b.sync();
+  brain.down = true; b.write('a.md', 'v1\nde B\n'); await b.sync(); brain.down = false;
+  await a.disconnect(); a.git('commit', '-qm', 'back'); b.git('pull', '-q', '--rebase');
+  assert.match(await b.request(), /sin enviar en .*a\.md/);
+  assert.match(readFileSync(join(b.root, '.rsc/brain/replaced/a.md'), 'utf8'), /de B/);
+});
+
+test('a rename with something added keeps its page; one with its lines changed does not', async (t) => {
+  const { project, brain } = await lab(t);
+  const body = Array.from({ length: 21 }, (_, i) => `- punto ${i}\n`).join('');
+  const p = project(); await p.connect(); p.write('specs/pagos.md', body); await p.sync();
+  const { id } = brain.page('specs/pagos');
+  p.rm('specs/pagos.md'); p.write('specs/cobros-y-pagos.md', `${body}- nuevo\n`); await p.sync();
+  assert.ok(!p.has('specs/pagos.md')); assert.equal(brain.list().length, 1); assert.equal(brain.list()[0].id, id);
+});
