@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  addressOf, describe, hashedAddress, linksOf, nativeFile, open, partAddress, pathOf, pathProblem, seal, sha, split,
+  addressOf, describe, hashedAddress, linksOf, nativeFile, open, PART_MAX, partAddress, pathOf, pathProblem, seal, sha, split,
 } from './brain-codec.mjs';
 import { BrainError, brainClient, haveCredential, isBrainSlug, normalizeUrl } from './brain-client.mjs';
 
@@ -179,6 +179,16 @@ function readLocal(root, path) {
   return { text };
 }
 
+/**
+ * Brain takes out what is between `<private>` and `</private>`, and with no closing mark everything that
+ * follows. A document that only names the mark would lose its second half there: it does not go up.
+ */
+function opensPrivate(text) {
+  if (!/<private\b/i.test(text)) return false;
+  const left = (t) => /<private\b[^>]{0,200}>/i.test(t.replace(/<private\b[^>]{0,200}>[\s\S]*?<\/private>/gi, ''));
+  return left(text) || (text.length > PART_MAX && split(text).some((p) => left(p.chunk))); // each part is a page of its own
+}
+
 /** Throws unless the file would land inside the wiki through real folders only. */
 function safeTarget(root, path) {
   const problem = pathProblem(path);
@@ -221,6 +231,15 @@ const introducesRedaction = (mine, theirs) => {
   const n = (t) => t.split(REDACTED).length;
   return n(theirs) > n(mine);
 };
+
+/** Is `theirs` this same text with something crossed out, and no other change? Then ours is the whole one. */
+function onlyRedacted(mine, theirs) {
+  const pieces = theirs.split(REDACTED);
+  if (pieces.length < 2 || !introducesRedaction(mine, theirs) || !mine.startsWith(pieces[0]) || !mine.endsWith(pieces.at(-1))) return false;
+  let at = pieces[0].length;
+  for (const p of pieces.slice(1, -1)) { const i = mine.indexOf(p, at); if (i < 0) return false; at = i + p.length; }
+  return at <= mine.length - pieces.at(-1).length;
+}
 
 /**
  * Both changes over the version they started from, or null when they cannot both stand. Two cases that
@@ -360,7 +379,8 @@ async function pull(ctx) {
     const native = !meta && !(k && k.rec.remoteMeta);
     if (native && !head) head = take((await client.read([headItem.address])).get(headItem.address));
     const text = native ? nativeFile(head.page) : chunks.join('');
-    if (meta?.sum && addresses.length && !sha(text).startsWith(meta.sum)) {
+    // The sum is of the text as it was sent: one Brain crossed something out of never adds up, and is whole.
+    if (meta?.sum && addresses.length && !REDACTED.test(text) && !sha(text).startsWith(meta.sum)) {
       const newest = Math.max(...pages.map((p) => Date.parse(byId.get(p.id)?.updatedAt || 0) || 0));
       const last = k ? k.rec.remote : null;
       if (ctx.now() - newest < TORN_MS && sha(text) !== last) { incomplete = true; continue; }
@@ -420,9 +440,10 @@ function applyRemote(ctx, { path, text, pages, meta }) {
   if (!rec) {
     if (mine === null) { if (put(ctx, path, text, null)) { settle(remote, remote); ctx.did.pulled.push(path); } return; }
     if (mine === text) { settle(remote, remote); return; }
+    if (onlyRedacted(mine, text)) { settle(remote, keep(root, mine)); return; }
     const rel = `${WIKI}${path}`;
     if (inHistory(root, rel, text)) { settle(remote, remote); return; } // ours is the newer one: it goes up
-    if (git(root, ['ls-files', '--', rel]) && git(root, ['diff', '--quiet', 'HEAD', '--', rel]) !== null) {
+    if (!introducesRedaction(mine, text) && git(root, ['ls-files', '--', rel]) && git(root, ['diff', '--quiet', 'HEAD', '--', rel]) !== null) {
       atomicWrite(join(dirOf(root), 'replaced', ...path.split('/')), mine);
       if (put(ctx, path, text, mine)) { settle(remote, remote); ctx.did.replaced.push(path); }
       return;
@@ -494,6 +515,7 @@ function scan(ctx) {
     const r = readLocal(root, path);
     if (!r) continue;
     if (r.problem) { skipped[path] = r.problem; continue; }
+    if (opensPrivate(r.text)) { skipped[path] = 'lleva una marca <private> sin cerrar, y Brain borraría todo lo que va detrás'; continue; }
     const id = sha(r.text);
     if (!rec || !rec.pages.length) { if (rec?.held === id) continue; fresh.push({ path, text: r.text, id }); continue; }
     if (id === rec.local) { if (rec.conflict && !rec.conflict.retired && rec.remote === id) delete rec.conflict; if (Date.now() - st.mtimeMs > 2000) rec.mark = mark; delete rec.asleep; continue; }
@@ -517,10 +539,21 @@ const similar = (a, b) => {
   return same / Math.max(x.length, b.split('\n').filter((l) => l.trim()).length, 1);
 };
 
+/** The commit checked out. Read from git's own files when they say it plainly: this runs before every message. */
+function headOf(root) {
+  try {
+    const at = readFileSync(join(root, '.git', 'HEAD'), 'utf8').trim();
+    const ref = at.match(/^ref: (refs\/[^\s]+)$/)?.[1];
+    const id = ref ? readFileSync(join(root, '.git', ...ref.split('/')), 'utf8').trim() : at;
+    if (/^[0-9a-f]{40,64}$/.test(id)) return id;
+  } catch { /* a worktree, a packed ref: ask git */ }
+  return git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+}
+
 /** Files git put back when the branch changed are not edits, and files it took away are not deletions. */
 function gitMoved(ctx, changes) {
   const { root, s } = ctx;
-  const head = git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
+  const head = headOf(root);
   const jumped = Boolean(head && s.head && head !== s.head && git(root, ['diff', '--name-only', s.head, head, '--', WIKI]) !== '');
   const back = jumped && git(root, ['merge-base', '--is-ancestor', s.head, head]) === null;
   ctx.jumped = jumped;
@@ -643,7 +676,7 @@ function plan(ctx, change, swap = false) {
   return { path, text, from, rec, ops, bytes, pages: [{ address, len: split0[0].chunk.length }, ...first.pages] };
 }
 
-const source = (ctx, path) => ({ url: ctx.source, title: `02-DOCS/wiki/${path}`.slice(0, 290) });
+const source = (ctx, path) => ({ url: ctx.source ??= sourceOf(ctx.root), title: `02-DOCS/wiki/${path}`.slice(0, 290) });
 
 /** The project's web address without anything secret in it, or the tool's own when it has none. */
 function sourceOf(root) {
@@ -824,7 +857,7 @@ export async function sync(root, { pushing = true, wait = 0, patience = 0, deadl
   return withLock(root, wait, async () => {
     const s = readState(root) || c.state;
     const client = given || brainClient({ url: c.url, brain: c.brain, env, timeout, patience, deadline, fetchImpl });
-    const ctx = { root, s, client, did: emptyDid(), refused: new Map(), alternative: new Set(), coming: new Map(), now, recheck, full, source: sourceOf(root) };
+    const ctx = { root, s, client, did: emptyDid(), refused: new Map(), alternative: new Set(), coming: new Map(), now, recheck, full };
     let error = null;
     try {
       for (let i = 0; i < 6; i++) {
@@ -852,10 +885,41 @@ export async function sync(root, { pushing = true, wait = 0, patience = 0, deadl
     const newRefused = Object.keys(s.refused).filter((p) => !(s.refusedTold || []).includes(p));
     if (newRefused.length) note(s, `Brain no acepta ${listed(newRefused)}: ${s.refused[newRefused[0]]} Sigue aquí.`);
     s.refusedTold = Object.keys(s.refused);
+    const left = Object.keys(s.skipped || {}).filter((p) => !(s.skippedTold || []).includes(p));
+    if (left.length) note(s, `No sube${left.length > 1 ? 'n' : ''} a Brain ${listed(left)}: ${s.skipped[left[0]]}. Sigue aquí.`);
+    s.skippedTold = Object.keys(s.skipped || {});
     for (const [k, files] of Object.entries(ctx.did)) if (files.length) { const t = sentence[k]([...new Set(files)]); if (t) note(s, t); }
     writeState(root, s);
     return { ...ctx.did, pending: scanPending(root, s), skipped: s.skipped || {}, refused: s.refused, error };
   });
+}
+
+/**
+ * Does the brain really hold what is here? Everything is read again from the server — nothing remembered
+ * counts — put together, and compared byte for byte with the files. `different`: no equal copy there.
+ */
+export async function verifyCopy(root, { env = process.env, client: given, fetchImpl } = {}) {
+  const c = connection(root);
+  if (!c) throw new Error('Esta copia no está conectada.');
+  const client = given || brainClient({ url: c.url, brain: c.brain, env, patience: 180_000, fetchImpl });
+  const there = (await client.index(null, {})).items.filter((i) => i.status !== 'retired');
+  const pages = await client.read(there.map((i) => i.address));
+  const chunks = new Map([...pages].map(([a, p]) => [a, { ...open(p.body), page: p }]));
+  const same = []; const different = [];
+  for (const [path, rec] of Object.entries(c.state.files)) {
+    const head = rec.pages.length ? chunks.get(rec.pages[0].address) : null;
+    const local = readLocal(root, path)?.text;
+    let text = null;
+    if (head) {
+      if (!head.meta && !rec.remoteMeta) text = nativeFile(head.page);
+      else {
+        const parts = (head.meta ? head.meta.parts : rec.pages.slice(1).map((p) => p.address)).map((a) => chunks.get(a)?.chunk);
+        text = parts.includes(undefined) ? null : head.chunk + parts.join('');
+      }
+    }
+    if (local !== undefined && text !== null && local === text) same.push(path); else different.push(path);
+  }
+  return { same: same.sort(), different: different.sort() };
 }
 
 function scanPending(root, s) { try { const c = scan({ root, s }); return c.fresh.length + c.edited.length; } catch { return 0; } }

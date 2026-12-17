@@ -182,7 +182,8 @@ export function brainClient({ url, brain, env = process.env, timeout = 30_000, p
       } catch (e) {
         if (e.status === 401 && stale === null && readCredential(url, env)?.kind === 'oauth') { stale = token; continue; }
         const wait = Math.min(Math.max(e.retryAfter * 1000, 500 * 2 ** i), 60_000);
-        if (!e.transient || waited + wait > patience) throw e;
+        // «Wait» is worth minutes; no answer at all is worth a moment.
+        if (!e.transient || waited + wait > (e.status === 0 ? Math.min(patience, 8_000) : patience)) throw e;
         waited += wait;
         await pause(wait);
       }

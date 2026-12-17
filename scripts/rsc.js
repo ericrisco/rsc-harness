@@ -29,6 +29,9 @@ import {
   buildOnboardingPlan, decodeGoal, encodeGoal, identifyPlan, recommendDeferredComponents,
 } from './lib/onboarding.js';
 import { applyAcceptedOnboarding, verifyOnboarding, ensureHarnessSkeleton, harnessReadiness } from './lib/onboarding-apply.js';
+import { BRAIN_HELP, connectReport, runBrain, signIn } from './lib/brain-command.js';
+import { connect } from './lib/brain-connect.js';
+import { haveCredential } from '../targets/brain-client.mjs';
 import { CONSTITUTION_PATH, constitutionIsDraft, ensureConstitutionDraft } from './lib/constitution-draft.js';
 
 const rawArgv = process.argv.slice(2);
@@ -49,7 +52,7 @@ if (['--version', '-v', 'version'].includes(rawArgv[0])) {
   process.exit(0);
 }
 const GENERAL_HELP = [
-  'Use: npx @ericrisco/rsc onboard | reassess | add <id...> | install --profile <p> | consult "<text>" | list | capabilities [--full|gap-log] | audit | registry refresh | doctor | sync | agent-model <target> <model|inherit|status> | agents [status|reset <name|--all>] | memory <on|off|status|save|resume|learn|metrics> | emoji <on|off|status> | isolation <on|off|always|status> | risk [--base <ref>] [paths…] | spec gate [specs…] | review consolidate|ledger|escapes | ingest <file...> | copy check <file> | copy rules | sello <on|off|status|…> | worktrees [reap [path] [--confirm]] | backups | restore <id|latest> | upgrade | repair | uninstall <id...> | purge | help',
+  'Use: npx @ericrisco/rsc onboard | reassess | add <id...> | install --profile <p> | consult "<text>" | list | capabilities [--full|gap-log] | audit | registry refresh | doctor | sync | agent-model <target> <model|inherit|status> | agents [status|reset <name|--all>] | memory <on|off|status|save|resume|learn|metrics> | emoji <on|off|status> | brain <connect|disconnect|status|sync|search|…> | isolation <on|off|always|status> | risk [--base <ref>] [paths…] | spec gate [specs…] | review consolidate|ledger|escapes | ingest <file...> | copy check <file> | copy rules | sello <on|off|status|…> | worktrees [reap [path] [--confirm]] | backups | restore <id|latest> | upgrade | repair | uninstall <id...> | purge | help',
   'Any command takes --target <claude|codex|cursor|copilot|gemini|…> (comma-separate for several)',
   '   → without it, rsc uses the assistant already installed here; if two are, it asks instead of guessing.',
 ].join('\n');
@@ -70,7 +73,7 @@ const PURGE_HELP = [
   const helpAsked = rawArgv.some((a) => a === '--help' || a === '-h');
   if (rawArgv[0] === 'help' || helpAsked) {
     const about = rawArgv[0] === 'help' ? rawArgv[1] : rawArgv.find((a) => !a.startsWith('-'));
-    const text = about === 'uninstall' ? UNINSTALL_HELP : about === 'purge' ? PURGE_HELP : GENERAL_HELP;
+    const text = about === 'brain' ? BRAIN_HELP : about === 'uninstall' ? UNINSTALL_HELP : about === 'purge' ? PURGE_HELP : GENERAL_HELP;
     process.stdout.write(`${text}\n`);
     process.exit(0);
   }
@@ -79,8 +82,9 @@ const PURGE_HELP = [
 // and its value must keep being skipped rather than read as a command or a skill id.
 const GLOBAL_VALUE_FLAGS = new Set([
   '--topic', '--target', '--technical-level', '--accompaniment', '--project-kind', '--goal', '--goal-base64', '--software-scope', '--workflow', '--emoji', '--accept-plan',
+  '--knowledge', '--brain-url', '--brain', '--token-file',
 ]);
-const COMMANDS = new Set(['ingest', 'copy', 'onboard', 'reassess', 'add', 'install', 'consult', 'catalog', 'audit', 'list', 'doctor', 'memory', 'knowledge-sync', 'git-permissions', 'agent-model', 'agents', 'emoji', 'main', 'isolation', 'sync', 'backups', 'restore', 'upgrade', 'registry', 'worktrees', 'capabilities', 'review', 'risk', 'spec', 'sello', 'repair', 'uninstall', 'purge']);
+const COMMANDS = new Set(['ingest', 'copy', 'onboard', 'reassess', 'add', 'install', 'consult', 'catalog', 'audit', 'list', 'doctor', 'memory', 'knowledge-sync', 'brain', 'git-permissions', 'agent-model', 'agents', 'emoji', 'main', 'isolation', 'sync', 'backups', 'restore', 'upgrade', 'registry', 'worktrees', 'capabilities', 'review', 'risk', 'spec', 'sello', 'repair', 'uninstall', 'purge']);
 // Sync preserves project decisions. Only these explicit transitions clear an opt-out;
 // a missing local marker alone does not revoke a teammate's declared decision.
 const EXPLICIT_REARMS = {
@@ -117,6 +121,15 @@ function requestedIds(start = 1) {
   return ids;
 }
 
+// Not given → where the wiki lives now, so re-onboarding never moves it. A project with its wiki in a brain
+// goes back to files with `rsc brain disconnect`, which brings everything down first; a new plan cannot.
+function knowledgeInput(value) {
+  const now = readManifest(process.cwd())?.knowledge;
+  const asked = value('knowledge');
+  if (!asked && !now) return { brainUrl: value('brain-url'), brain: value('brain') };
+  return { knowledge: asked || 'brain', brainUrl: value('brain-url') || now?.url, brain: value('brain') || now?.brain };
+}
+
 function onboardingInput(targets) {
   const value = (name) => {
     const v = flag(name);
@@ -131,6 +144,7 @@ function onboardingInput(targets) {
     workflow: value('workflow'),
     // Not given → what the project already decided, so re-onboarding never undoes `rsc emoji off`.
     emoji: value('emoji') ?? (emojiOff(process.cwd()) ? 'off' : undefined),
+    ...knowledgeInput(value),
     targets,
   };
 }
@@ -140,7 +154,7 @@ function onboardingRequired(raw, action = 'onboard') {
     code: 'RSC_ONBOARDING_REQUIRED',
     schemaVersion: 1,
     missing: missingOnboardingFields(raw),
-    recovery: `Run npx @ericrisco/rsc@latest ${action} --technical-level <non-technical|mixed|technical> --project-kind <software|operations|research|content|mixed> --goal "<what you want>" --target <assistant> (software or mixed also: --software-scope <small|growing|complex> --workflow <main|branches>; any project: --emoji <on|off>, default on)`,
+    recovery: `Run npx @ericrisco/rsc@latest ${action} --technical-level <non-technical|mixed|technical> --project-kind <software|operations|research|content|mixed> --goal "<what you want>" --target <assistant> (software or mixed also: --software-scope <small|growing|complex> --workflow <main|branches>; any project: --emoji <on|off>, default on; --knowledge <local|brain>, default local, and with brain also --brain-url <https://…> --brain <name>)`,
     // Each value is the person's own answer, asked as a question. Never infer one from the code or
     // from a nearby answer: a field test mapped «mixto» to technical and «growing» to small.
     ask: {
@@ -150,6 +164,7 @@ function onboardingRequired(raw, action = 'onboard') {
       'software-scope': 'How much software work is expected? (small | growing | complex)',
       workflow: 'Code changes: straight on main, or on branches closed with a pull request? (main | branches — recommended: branches only for complex, long-lived code)',
       emoji: 'Emoji in replies, commits and rsc messages? (on | off — default on)',
+      knowledge: 'Where should what I learn about this project live: in files inside the project, or in your RSC Brain server? (local | brain — default local; brain also needs the server address and the name of the brain. Never ask for a key or password here)',
       target: 'Which assistants? (claude, codex, gemini, cursor, opencode, …)',
     },
   };
@@ -197,6 +212,8 @@ function renderPlan(plan, planId) {
   say(`Workflow: ${plan.record.workflow === 'branches' ? 'branches + pull request (the default branch is closed for the agent; it asks before each code change where it goes)' : 'straight on the default branch (no branch questions)'}`);
   say(`Emoji: ${plan.record.emoji === 'off' ? 'off (no emoji in replies, commits or rsc messages; rsc writes .rsc/.no-emoji)' : 'on (as before)'}`);
   say('AGENT: ask the person «¿Quieres emoji en las respuestas, los commits y los mensajes de rsc? (sí | no; por defecto sí)». If their answer differs from the line above, generate the plan again with --emoji <on|off>.');
+  say(`Knowledge: ${plan.record.knowledge === 'brain' ? `RSC Brain «${plan.record.brain}» at ${plan.record.brainUrl} (02-DOCS/wiki/ is a working copy that syncs on its own; git stops keeping it)` : 'files inside the project (02-DOCS/wiki/, kept in git)'}`);
+  say('AGENT: ask the person «¿Dónde guardo lo que aprenda de este proyecto: en el propio proyecto, o en tu servidor RSC Brain?» (local | brain; por defecto, en el proyecto). For brain ask also its address and the name of the brain, never a key. If their answer differs from the line above, generate the plan again with --knowledge brain --brain-url <https://…> --brain <name>.');
   if (plan.record.softwareScope) say('AGENT: ask the person «¿Los cambios de código van directos a main, o con ramas y pull request?» (main | branches; branches is for long-lived, complex code). If their answer differs from the line above, generate the plan again with --workflow <answer>.');
   say('AGENT: before accepting, read these values back to the person and check each one is what they answered.');
   say(`Targets: ${plan.policy.targets.join(', ')}`);
@@ -233,6 +250,7 @@ function renderPlan(plan, planId) {
     ...(plan.record.workflow ? [`--workflow ${plan.record.workflow}`] : []),
     // Omission inherits the local marker, so an on plan must override an existing off decision.
     ...(plan.record.emoji === 'off' || emojiOff(process.cwd()) ? [`--emoji ${plan.record.emoji || 'on'}`] : []),
+    ...(plan.record.knowledge === 'brain' ? [`--knowledge brain --brain-url ${plan.record.brainUrl} --brain ${plan.record.brain}`] : []),
     `--target ${plan.record.targets.join(',')}`,
     `--accept-plan ${planId}`,
   ];
@@ -277,6 +295,14 @@ async function runOnboarding(targets) {
       { key: 'on', label: 'Yes — as rsc does by default' },
       { key: 'off', label: 'No — words instead, in replies, commits and rsc messages' },
     ]);
+    raw.knowledge ||= await select('Where should what I learn about this project live?', [
+      { key: 'local', label: 'In the project — markdown files in 02-DOCS/, kept in git' },
+      { key: 'brain', label: 'In my RSC Brain — a server you already have; files here are a synced copy' },
+    ]);
+    if (raw.knowledge === 'brain') {
+      raw.brainUrl ||= await ask('Address of your RSC Brain (https://…) > ');
+      raw.brain ||= await ask('Name of the brain (as in its address) > ');
+    }
     if (!raw.targets?.length) raw.targets = await selectAgents();
     if (!raw.technicalLevel || !raw.projectKind || !raw.goal || !raw.targets?.length) {
       say('Cancelled — nothing was touched.');
@@ -287,6 +313,12 @@ async function runOnboarding(targets) {
   let record;
   try { record = normalizeOnboarding(raw); } catch (error) {
     console.error(`RSC_ONBOARDING_INVALID: ${error.message}`);
+    process.exitCode = 2;
+    return;
+  }
+  const declaredNow = readManifest(process.cwd())?.knowledge;
+  if (declaredNow && (record.knowledge !== 'brain' || record.brainUrl !== declaredNow.url || record.brain !== declaredNow.brain)) {
+    console.error(`RSC_ONBOARDING_INVALID: the wiki of this project lives in RSC Brain «${declaredNow.brain}». To move it, run first: rsc brain disconnect`);
     process.exitCode = 2;
     return;
   }
@@ -340,6 +372,20 @@ async function runOnboarding(targets) {
     if (kept) say(`Your previous ${path} is kept in ${kept}`);
   }
   emitHarnessReadiness(plan, planId);
+  if (plan.record.knowledge === 'brain') await connectAfterOnboarding(plan.record);
+}
+
+// The harness is installed whatever happens here: a server that does not answer leaves the files in git and
+// one command to finish. Without a key and without a person at the terminal, that command is the next step.
+async function connectAfterOnboarding({ brainUrl, brain }) {
+  const next = `rsc brain connect ${brainUrl} --brain ${brain}`;
+  if (!haveCredential(brainUrl) && !isInteractive()) {
+    say(['RSC_BRAIN_PENDING the wiki stays in git until this copy is connected.', `  Next: ${next}`, '  It opens the browser to sign in. AGENT: tell the person before running it; never ask them for the key.'].join('\n'));
+    return;
+  }
+  try { say(`${connectReport(await connect({ url: brainUrl, brain, say, signIn: (url) => signIn(url) }))}\nRSC_BRAIN_CONNECTED`); } catch (e) {
+    say(`RSC_BRAIN_PENDING ${safeLines([e.message])[0]}\n  The wiki stays in git. Next: ${next}`);
+  }
 }
 
 // La única línea que afirmaba que el arnés estaba listo lo hacía sin mirar si existía: «completado»
@@ -397,6 +443,7 @@ function runReassessment() {
     ...(record.workflow ? [`--workflow ${record.workflow}`] : []),
     // What the project holds now (the marker), not what the receipt said when it was accepted.
     ...(emojiOff(process.cwd()) ? ['--emoji off'] : []),
+    ...(manifest.knowledge ? [`--knowledge brain --brain-url ${manifest.knowledge.url} --brain ${manifest.knowledge.brain}`] : []),
     `--target ${record.targets.join(',')}`,
   ].join(' '));
   say('Show the new plan and ask the user to accept its id before applying it.');
@@ -628,6 +675,8 @@ function printDoctorHeadline(report) {
   if (o.missing?.length) say(`Missing: ${safeLines(o.missing).join(', ')}`);
   if (o.pending?.length) say(`Pending: ${safeLines(o.pending).map((p) => (p === CONSTITUTION_PATH ? `${p} (draft)` : p)).join(', ')}`);
   if (o.action) say(`Next: ${o.action}`);
+  const k = report.knowledge || {};
+  if (k.store && k.store !== 'local') say(`Knowledge: RSC Brain ${k.brain} at ${k.url}${k.store === 'lost' ? ' (declaration lost)' : k.connected ? `, ${k.files} documents, ${k.pending} to send, ${k.conflicts.length} in conflict` : ' (this copy is not connected)'}${k.action ? `\nNext: ${k.action}` : ''}`);
 }
 
 // What the harness costs in context before the user types anything. Printed ahead of the raw
@@ -1008,6 +1057,9 @@ async function main() {
       process.exitCode = 2;
       return;
     }
+    case 'brain':
+      process.exitCode = await runBrain(argv.slice(1));
+      return;
     case 'knowledge-sync': {
       // On by default; the switch is a PROJECT decision (`.no-knowledge-sync`, recorded in `.rsc.json`
       // optOuts by the sync below), because one person off means the team stops seeing their work.

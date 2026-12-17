@@ -69,7 +69,7 @@ The decisions your agent needs should have a place to live outside the chat.
 
 | Part of the harness | What you get |
 | --- | --- |
-| **Knowledge** | A local `02-DOCS/` wiki for project context, decisions and evidence. |
+| **Knowledge** | A `02-DOCS/` wiki for project context, decisions and evidence: in the repository, or in your own RSC Brain server. |
 | **Tools** | A `01-TOOLS/` convention for documenting real connections and their checks. |
 | **Skills** | A selection from 273 available skills, loaded progressively when relevant. |
 | **Controls** | Working rules and provider-specific hooks, with explicit support limits. |
@@ -175,6 +175,30 @@ every skill reads before acting, so the next session starts where the last one s
 and the agent's worklog stay underneath, never deleted. You can open `02-DOCS/` as an Obsidian vault,
 and every `02-DOCS/wiki/` is a valid [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf)
 bundle: markdown with YAML frontmatter, standard links, and the reserved `index.md` and `log.md`.
+
+#### Where it lives: in the project, or in your RSC Brain
+
+The install asks once. By default the wiki is files in the repository, as always. If you run an
+[RSC Brain](https://github.com/ericrisco/rsc-brain) server (0.8.0 or later), the wiki can live there instead:
+
+```bash
+rsc brain connect https://brain.example.com --brain my-project   # new or already installed project
+rsc brain status                                                 # what is in sync, pending or in conflict
+rsc brain search "how do we deploy"                              # words and links, and meaning if the server has it on
+rsc brain disconnect                                             # back to files in git, same bytes
+```
+
+- **Nothing changes for the agent.** Skills still read and write `02-DOCS/wiki/*.md`. Those files become a
+  working copy: changes come down before each message and go up when a turn ends.
+- **`connect` checks before it lets go.** Every document goes up, is read back and compared byte for byte.
+  Only then does git stop tracking it (`--keep-git` keeps both). A document the server cannot hold stays in git.
+- **Nobody's change is lost.** Edits from two people are merged. When they clash, your file stays as it is,
+  theirs is put beside it, and you are told. Offline, work goes on and is sent later.
+- **Deleting a file here does not delete it there.** It comes back. To retire it: `rsc brain rm <file>`.
+- **Keys stay in your own configuration folder**, never in the project. Cloning a project connects nobody:
+  each person runs `rsc brain connect` once. The project names a server, and a key only goes to the server it was made for.
+- Only the markdown in `02-DOCS/wiki/` moves. `01-TOOLS/`, `raw/` and `attachments/` stay where they were.
+- Everyone on the project needs rsc 5 or later: an older one does not know about the server.
 
 `01-TOOLS/` holds one folder per tool: `.env.example`, `CREDENTIALS.md`, a README and a
 `test_connection` that proves it works. When you name a tool ("connect my Holded", "can the agent
@@ -459,6 +483,7 @@ rsc sync                             # refresh managed skills and hooks
 rsc main status | unlock | lock      # whether the agent may work on main
 rsc isolation status | off           # worktrees for parallel sessions
 rsc knowledge-sync status | off      # the shared knowledge exchange
+rsc brain connect | status | disconnect  # the wiki in your RSC Brain server
 rsc git-permissions status | on | off
 
 # Agents and review

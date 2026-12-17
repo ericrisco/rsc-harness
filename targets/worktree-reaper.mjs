@@ -20,6 +20,7 @@ import { readPolicy } from './risk-policy.mjs';
 import { existsSync, realpathSync, mkdirSync, readFileSync, readdirSync, writeFileSync, renameSync, chmodSync, copyFileSync } from 'node:fs';
 import { join, resolve, dirname, basename, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 
 // git reports worktree paths with every symlink resolved; callers hand us whatever they were given.
 // On macOS that alone is enough to make every comparison here fail, because /tmp and /var are
@@ -289,6 +290,7 @@ export function integrationOf(root, wt, trunk) {
  */
 export function contentOutsideHistory(wtPath) {
   const { ok, raw } = git(wtPath, ['status', '--porcelain', '-z', '-uall', '--ignored=matching']);
+  const inBrain = brainHas(wtPath);
   const dirty = [];
   const outside = [];
   if (!ok) return { dirty, outside, readable: false };
@@ -303,10 +305,23 @@ export function contentOutsideHistory(wtPath) {
     // does not exist — the exact failure the `raw` comment above exists to prevent (P6).
     if (code[0] === 'R' || code[0] === 'C') { i++; dirty.push(path); continue; }
     if (code === '??' || code === '!!') {
-      if (!isRegenerable(path) && !isRscState(path)) outside.push(path);
+      if (!isRegenerable(path) && !isRscState(path) && !inBrain(path)) outside.push(path);
     } else dirty.push(path);
   }
   return { dirty, outside, readable: true };
+}
+
+// With the wiki in RSC Brain, its documents are ignored files here and the brain has them — but only in the
+// version it was sent. One edited since is still somebody's only copy.
+function brainHas(wtPath) {
+  let files = null;
+  try { files = JSON.parse(readFileSync(join(wtPath, '.rsc', 'brain', 'state.json'), 'utf8')).files; } catch { /* not connected */ }
+  return (path) => {
+    if (!files || !path.startsWith('02-DOCS/wiki/') || !path.endsWith('.md')) return false;
+    const rec = files[path.slice('02-DOCS/wiki/'.length)];
+    if (!rec?.pages?.length || rec.conflict || rec.held) return false;
+    try { return createHash('sha256').update(readFileSync(join(wtPath, path))).digest('hex') === rec.local; } catch { return false; }
+  };
 }
 
 // A directory name counts anywhere it is used as a DIRECTORY; a filename counts only as a filename.

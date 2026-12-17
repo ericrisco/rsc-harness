@@ -5,7 +5,7 @@ import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export async function realBrain({ slug = 'lab' } = {}) {
+export async function realBrain({ slug = 'lab', limits = false } = {}) {
   const { world } = await import(pathToFileURL(join(process.env.RSC_BRAIN_LAB, 'test/helpers/world.ts')).href);
   const w = await world();
   Object.defineProperty(w, 'now', { get: () => new Date(), set() {} });
@@ -24,7 +24,7 @@ export async function realBrain({ slug = 'lab' } = {}) {
     await ask('PUT', `${base}/wiki/writers/${row.id}`);
   };
   // The suite asks far more per minute than a person: it measures the sync, not the limit.
-  const unlimited = () => w.db.query('UPDATE credentials SET rate_limit = 100000').catch(() => {});
+  const unlimited = async () => limits || w.db.query('UPDATE credentials SET rate_limit = 100000').catch(() => {});
   keys.set('owner', boss.key);
   await grant(boss.key);
   await unlimited();

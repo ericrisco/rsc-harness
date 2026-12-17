@@ -431,3 +431,41 @@ test('merge3 settles dates in the header and refuses the rest of it', () => {
   assert.equal(merge3('a.md', h('2026-01-01', 'x'), h('2026-01-02', 'x'), h('2026-01-03', 'x')), h('2026-01-03', 'x'));
   assert.equal(merge3('a.md', h('2026-01-01', 'x'), h('2026-01-01', 'y'), h('2026-01-01', 'z')), null);
 });
+
+test('a version with a secret crossed out never takes the place of the whole one on another machine', async (t) => {
+  const { copy } = await lab(t);
+  const a = copy(); const b = copy('owner', { connect: false });
+  const whole = `# Ejemplo\n\nclave: ghp_${'a1B2'.repeat(9)}\n\nfin\n`;
+  a.write('ejemplo.md', whole);
+  ok(await a.sync());
+  b.write('ejemplo.md', whole);
+  git(b.root, 'add', '-f', '02-DOCS/wiki/ejemplo.md'); git(b.root, 'commit', '-qm', 'x');
+  writeState(b.root, newState(a.state().url, a.state().brain));
+  ok(await b.sync());
+  assert.equal(b.read('ejemplo.md'), whole);
+  b.write('ejemplo.md', whole.replace('fin', 'fin, y algo más'));
+  ok(await b.sync()); ok(await a.sync());
+  assert.equal(a.read('ejemplo.md'), whole.replace('fin', 'fin, y algo más'), 'their change arrives and the text stays whole');
+});
+
+test('a document that only names the private mark keeps its second half', async (t) => {
+  const { brain, copy } = await lab(t);
+  const a = copy();
+  a.write('spec.md', '# Spec\n\nMarca lo privado con `<private>`.\n\nY esto es lo importante.\n');
+  a.write('diario.md', '# Diario\n\n<private>mi clave</private>\n\nfin\n');
+  ok(await a.sync());
+  assert.equal(await brain.page('spec'), undefined);
+  assert.match(a.notices(), /spec\.md: lleva una marca <private> sin cerrar/);
+  assert.ok(await brain.page('diario'));
+});
+
+test('a large file with something crossed out in it still brings its changes at once', async (t) => {
+  const { copy } = await lab(t);
+  const a = copy(); const b = copy();
+  const big = `# Log\n\nghp_${'a1B2'.repeat(9)}\n\n${'- una línea cualquiera del registro\n'.repeat(6_000)}`;
+  a.write('registro.md', big);
+  ok(await a.sync()); ok(await b.sync());
+  a.write('registro.md', `${big}- la última\n`);
+  ok(await a.sync()); ok(await b.sync());
+  assert.match(b.read('registro.md'), /- la última\n$/);
+});

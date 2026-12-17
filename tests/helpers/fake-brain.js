@@ -71,14 +71,15 @@ export async function fakeBrain({ slug = 'lab', legacy = false } = {}) {
 
   const whole = ({ by: _by, ...p }) => p;
   function handle(method, path, query, body, token) {
-    if (path === '/oauth/register') return [201, { client_id: 'dcr_x', redirect_uris: body.redirect_uris }];
+    if (path === '/.well-known/oauth-authorization-server') return [200, { issuer: brain.issuer || brain.url }];
+    if (path === '/oauth/register') { brain.redirects = body.redirect_uris; return [201, { client_id: 'dcr_x', redirect_uris: body.redirect_uris }]; }
     if (path === '/oauth/token') return brain.token(body);
     const who = keys.get(token);
     if (!who) throw fail(401, 'bad_key', 'This key is not valid.');
     if (path === '/v1/me') return [200, { account: { name: token }, key: { perm: who.role === 'reader' ? 'read' : 'write' } }];
     if (path === '/v1/brains') return [200, { brains: [{ slug, name: 'Lab', role: who.role, status: 'active' }] }];
     const base = `/v1/brains/${slug}`;
-    if (path === '/v1/search') return [200, { results: [...pages.values()].filter((p) => p.body.includes(query.get('q'))).map((p) => ({ kind: 'page', address: p.address, title: p.title, brain: slug })) }];
+    if (path === '/v1/search') return [200, { items: [...pages.values()].filter((p) => p.body.includes(query.get('q'))).map((p) => ({ kind: 'page', address: p.address, title: p.title, snippet: '', brain: slug })), next: null }];
     if (!path.startsWith(base)) throw fail(404, 'brain_not_found', 'There is no such brain.');
     const rest = path.slice(base.length);
     if (method === 'GET' && rest === '') return [200, { brain: { slug, name: 'Lab', role: who.role, status: 'active' } }];
@@ -138,7 +139,21 @@ export async function fakeBrain({ slug = 'lab', legacy = false } = {}) {
     }
     throw fail(404, 'no_route', 'Nothing here.');
   }
-  brain.token = () => { throw Object.assign(new Error('x'), { status: 400, body: { error: 'invalid_grant', error_description: 'unknown' } }); };
+  /** The person says yes in the browser: where the browser goes next. */
+  brain.consent = (page) => {
+    const q = new URL(page).searchParams;
+    if (!brain.redirects.includes(q.get('redirect_uri')) || q.get('code_challenge_method') !== 'S256') throw new Error('bad authorize');
+    brain.grant = { code: 'the-code', challenge: q.get('code_challenge'), redirect: q.get('redirect_uri') };
+    return `${q.get('redirect_uri')}?${new URLSearchParams({ code: 'the-code', state: q.get('state'), iss: brain.issuer || brain.url })}`;
+  };
+  brain.token = (b) => {
+    const g = brain.grant;
+    if (g && b.grant_type === 'authorization_code' && b.code === g.code && b.redirect_uri === g.redirect && createHash('sha256').update(b.code_verifier).digest('base64url') === g.challenge) {
+      keys.set('oauth-access', { role: 'curator', direct: true });
+      return [200, { access_token: 'oauth-access', refresh_token: 'oauth-refresh', expires_in: 600 }];
+    }
+    throw Object.assign(new Error('x'), { status: 400, body: { error: 'invalid_grant', error_description: 'unknown' } });
+  };
   brain.approve = () => { for (const p of brain.waiting.splice(0)) apply(p.ops, p.who); };
   /** What a person does in the web. */
   brain.edit = (address, change) => { const p = at(address); Object.assign(p, change); p.revision += 1; p.updatedAt = tick(); };
