@@ -869,3 +869,34 @@ test('ks-emoji-off · a docs(auto) commit without emoji still counts as rsc\'s o
   assert.match(msg, /^docs\(auto\): 02-DOCS\/wiki\/ftd\/x\.md \[skip ci\]/);
   assert.doesNotMatch(msg, PICTO);
 });
+
+test('ks-perf · foreground fetch retries share one latency budget', {
+  skip: process.platform === 'win32',
+}, (t) => {
+  const { tmp, eric } = team();
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+
+  quiet(eric);
+
+  const slow = join(tmp, 'slow-upload-pack');
+  writeFileSync(slow, '#!/bin/sh\nexec sleep 10\n');
+  chmodSync(slow, 0o755);
+
+  git(eric, 'config', 'remote.origin.uploadpack', slow);
+
+  const s = state(eric);
+  s.lastFetch = Date.now() - 11 * 60_000;
+  writeFileSync(
+    join(eric, '.rsc', 'knowledge-sync.json'),
+    JSON.stringify(s),
+  );
+
+  const start = performance.now();
+  onRequest(eric, { spawnFetch: false });
+  const elapsed = performance.now() - start;
+
+  assert.ok(
+    elapsed < 5000,
+    `Foreground sync exceeded latency budget: ${elapsed.toFixed(0)} ms`,
+  );
+});
