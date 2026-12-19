@@ -19,7 +19,7 @@ export async function fakeBrain({ slug = 'lab', legacy = false } = {}) {
   const tick = () => new Date(clock += 1000).toISOString();
   const at = (a) => pages.get(addresses.get(a));
 
-  const stamp = () => createHash('sha256').update(JSON.stringify([...pages.values()].map((p) => [p.id, p.address, p.revision, p.status]).sort())).digest('hex');
+  const stamp = () => createHash('sha256').update(JSON.stringify([...pages.values()].map((p) => [p.id, p.address, p.revision, p.status, p.updatedAt]).sort())).digest('hex');
 
   function check(ops) {
     const problems = [];
@@ -166,6 +166,8 @@ export async function fakeBrain({ slug = 'lab', legacy = false } = {}) {
   brain.protect = (address) => brain.held.add(address);
   brain.askFirst = () => { brain.asking = true; };
   brain.proposals = () => brain.waiting;
+  /** A purge of the current revision: the text changes, the revision does not. */
+  brain.rewrite = (address, body) => { const p = at(address); p.body = body; p.updatedAt = tick(); };
   brain.purge = (address) => { const p = at(address); pages.delete(p.id); for (const [a, id] of addresses) if (id === p.id) addresses.delete(a); };
 
   const server = createServer((req, res) => {

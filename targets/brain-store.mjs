@@ -359,7 +359,9 @@ async function pull(ctx) {
   for (const i of idx.items) {
     const k = known.get(i.id);
     const page = k?.rec.pages[k.i];
-    if (page) { if (page.rev !== i.revision || page.address !== i.address) want.push(i.address); continue; }
+    // The same revision with another date is a page rewritten in place: a purge takes text out that way.
+    const redone = s.items[i.address]?.updatedAt && i.updatedAt && s.items[i.address].updatedAt !== i.updatedAt;
+    if (page) { if (page.rev !== i.revision || page.address !== i.address || redone) want.push(i.address); continue; }
     if (i.status === 'retired' || s.ignored[i.id] === i.revision) continue;
     want.push(i.address);
   }

@@ -306,3 +306,12 @@ test('a document a curator approves after connecting leaves git like the others'
   assert.doesNotMatch(p.git('ls-files', '--cached'), /wiki\/plan\.md/);
   assert.ok(p.ignored('plan.md'));
 });
+
+test('text purged in Brain leaves this copy too', async (t) => {
+  const { project, brain } = await lab(t);
+  const p = project({ 'contactos.md': 'Llamar a Paco, DNI 12345678Z\n' }); await p.connect(); p.git('commit', '-qm', 'x'); await p.sync();
+  const body = brain.page('contactos').body.replace('Llamar a Paco, DNI 12345678Z', 'Preguntad al equipo.');
+  brain.rewrite('contactos', body);
+  await p.request(); await p.sync();
+  assert.equal(p.read('contactos.md'), 'Preguntad al equipo.\n');
+});
