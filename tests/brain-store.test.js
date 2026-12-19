@@ -300,7 +300,7 @@ test('a page with a hostile path writes nothing outside the wiki', async (t) => 
   // The address has to match for the path to count, so the hashed one is worked out as the codec does.
   const { hashedAddress, isAddress } = await import('../targets/brain-codec.mjs');
   for (const p of ['../../fuera.md', '/tmp/fuera.md', '.git/hooks/x.md', 'CLAUDE.md', 'harness/user-profile.md']) {
-    const address = hashedAddress(p).replace(/^x\/x\//, 'x/');
+    const address = hashedAddress(p);
     if (isAddress(address)) await brain.create({ address, body: line(p) });
   }
   await brain.create({ address: 'bien', body: 'ok' });
