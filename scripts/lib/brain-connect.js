@@ -107,7 +107,7 @@ const ignoreText = ({ url, brain }, stays, keeps) => [
     `!/${WIKI}**/.*.md`, `!/${WIKI}**/.*/**/*.md`,
     ...['agents', 'claude', 'gemini', 'skill'].flatMap((n) => [`!/${WIKI}**/${anyCase(n)}.md`, `!/${WIKI}**/${anyCase(n)}.*.md`]),
     // The plan is the installer's and stays in git. The profile is personal: it is in neither.
-    ...[...new Set(['harness/installation-plan.md', ...stays])].sort().map(ignorePath),
+    ...[...new Set(['harness/installation-plan.md', ...stays])].sort().map(ignorePath).filter(Boolean),
   ]),
   BRAIN_BLOCK_END,
 ];

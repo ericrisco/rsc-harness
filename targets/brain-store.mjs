@@ -51,7 +51,10 @@ const wikiFile = (root, path) => join(root, '02-DOCS', 'wiki', ...path.split('/'
 export const clean = (text, max = 160) => { const t = String(text).replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]+/g, ' ').trim(); return t.length <= max ? t : `${t.slice(0, max - 1)}…`; };
 /** A path inside a command that somebody will copy. */
 export const inShell = (path) => (/^[\p{L}\p{N}_./-]+$/u.test(path) && !path.startsWith('-') ? path : `'${clean(path, 400).replaceAll("'", "'\\''")}'`);
-const listed = (paths, max = 4) => paths.slice(0, max).map((p) => clean(p, 90)).join(', ') + (paths.length > max ? ` y ${paths.length - max} más` : '');
+// The notices reach the model as the harness's own words, and a name can come from anybody with a key to the brain.
+// A name that could be a sentence is not repeated: the person sees it with `rsc brain status`.
+const named = (p) => (/^[\p{L}\p{N}._\/()-]{1,90}$/u.test(p) ? p : 'un documento de nombre raro (rsc brain status)');
+const listed = (paths, max = 4) => paths.slice(0, max).map(named).join(', ') + (paths.length > max ? ` y ${paths.length - max} más` : '');
 
 function git(root, args, { input, raw = false } = {}) {
   try {
@@ -426,7 +429,7 @@ async function pull(ctx) {
       for (const p of f.pages) s.ignored[p.id] = p.rev;
       // A file we have and cannot bring up to date does not go up either, and does not stop the others.
       const rec = known.get(id)?.rec;
-      if (!rec || rec.blocked !== problem) blocked.push(`${clean(f.path, 80)} (${clean(problem, 80)})`);
+      if (!rec || rec.blocked !== problem) blocked.push(`${named(f.path)} (${clean(problem.replace(/; el suyo sigue en .*/, ''), 80)})`);
       if (rec) rec.blocked = clean(problem, 200);
     } else delete s.files[f.path]?.blocked;
   }
@@ -669,13 +672,13 @@ function missing(ctx, changes) {
         // Another name counts when every line it had is still there: an addition, not a new copy of a template.
         const lines = (x) => x.split('\n');
         const near = fresh.filter((f) => !taken.includes(f) && similar(was, f.text) >= 0.7 && (name(f.path) === name(g.path) || holds(lines(f.text), lines(was))));
-        if (near.length === 1) { [to] = near; note(s, `Entiendo que ${clean(g.path, 90)} se llama ahora ${clean(to.path, 90)}, y así lo muevo en Brain.`); }
+        if (near.length === 1) { [to] = near; note(s, `Entiendo que ${named(g.path)} se llama ahora ${named(to.path)}, y así lo muevo en Brain.`); }
       }
     }
     if (to) { fresh.splice(fresh.indexOf(to), 1); renamed.push({ ...to, from: g.path, rec: g.rec }); continue; }
     const last = kept(root, s.unsent?.[g.path]) ?? was; // what was written here and had not gone up yet
     if (was === null) { delete s.files[g.path]; s.stamp = null; ctx.again = true; continue; } // no copy left: read it again
-    try { if (put(ctx, g.path, last, null)) { restored.push(g.path); if (last !== was) ctx.again = true; } } catch (e) { note(s, `No he podido reponer ${clean(g.path)}: ${clean(e.message)}.`); }
+    try { if (put(ctx, g.path, last, null)) { restored.push(g.path); if (last !== was) ctx.again = true; } } catch (e) { note(s, `No he podido reponer ${named(g.path)}. Sigue en .rsc/brain/base.`); }
   }
   for (const [path, id] of Object.entries(s.unsent || {})) { // new ones that never went up, taken away by a change of branch
     if (s.files[path] || existsSync(wikiFile(root, path))) continue;
@@ -687,7 +690,7 @@ function missing(ctx, changes) {
     ctx.did.restored.push(...restored);
     if (!ctx.jumped) {
       note(s, `Faltaba${restored.length > 1 ? 'n' : ''} ${listed(restored)} y lo he repuesto: borrar un fichero aquí no lo borra en Brain. `
-        + `Para retirarlo de verdad: rsc brain rm ${inShell(restored[0])}`);
+        + `Para retirarlo de verdad: rsc brain rm ${named(restored[0]) === restored[0] ? inShell(restored[0]) : '<fichero>'}`);
     }
   }
   return renamed;
@@ -958,11 +961,12 @@ const sentence = {
   retired: (f) => `Retirado${f.length > 1 ? 's' : ''} en Brain: ${listed(f)}. Queda una copia en .rsc/brain/retired/.`,
   held: (f) => `En Brain esperan el visto bueno de un curador: ${listed(f)}. Aquí ya tienes tu versión.`,
   redacted: (f) => `Brain ha tachado algo que parece un secreto en ${listed(f)}. Aquí sigue tu texto, y es la única copia entera; mira si ese dato debe estar en el wiki.`,
-  conflicts: (f) => `Dos cambios chocan en ${listed(f)}. Aquí sigue tu versión y la de Brain está en .rsc/brain/conflicts/${clean(f[0], 90)}. `
-    + `Junta las dos en el fichero y di: rsc brain resolve ${inShell(f[0])} (o con --mine / --theirs para quedarte con una).`,
+  conflicts: (f) => `Dos cambios chocan en ${listed(f)}. Aquí sigue tu versión y la de Brain está en .rsc/brain/conflicts/${named(f[0]) === f[0] ? f[0] : ''}. `
+    + `Junta las dos en el fichero y di: rsc brain resolve ${named(f[0]) === f[0] ? inShell(f[0]) : '<fichero>'} (o con --mine / --theirs para quedarte con una).`,
 };
 
-export const ignorePath = (path) => `!/${WIKI}${path.normalize('NFC').replace(/[\\*?[\]!#]/g, '\\$&').replace(/ $/, '\\ ')}`;
+// A name with a line break would be two lines of .gitignore: such a name never gets a line.
+export const ignorePath = (path) => (/[\u0000-\u001f\u007f]/.test(path) ? null : `!/${WIKI}${path.normalize('NFC').replace(/[\\*?[\]!#]/g, '\\$&').replace(/ $/, '\\ ')}`);
 
 /** A document the brain does not take goes by git, like before: the block in `.gitignore` learns its name. */
 function keepInGit(root, paths, held = []) {
@@ -974,10 +978,13 @@ function keepInGit(root, paths, held = []) {
     const lines = text.split(/\r?\n/);
     const end = lines.indexOf('# rsc-brain:end', lines.indexOf('# rsc-brain:start') + 1);
     if (end < 0 || !lines.includes(`/${WIKI}**/*.md`)) return;
-    const add = paths.map(ignorePath).filter((l) => !lines.includes(l));
+    const add = paths.map(ignorePath).filter((l) => l && !lines.includes(l));
     const gone = new Set(held.map(ignorePath)); // the brain holds it now: git lets it go again
     const from = lines.indexOf('# rsc-brain:start');
     const kept = lines.filter((l, i) => !(i > from && i < end && gone.has(l)));
+    // Held for a curator when the project connected, and taken since: git lets go of it, as of the others then.
+    const untrack = held.filter((p) => lines.includes(ignorePath(p)) && git(root, ['ls-files', '--error-unmatch', '--', `${WIKI}${p}`]) !== null);
+    for (const p of untrack) git(root, ['--literal-pathspecs', 'rm', '-q', '--cached', '--', `${WIKI}${p}`]);
     if (add.length || kept.length !== lines.length) { kept.splice(kept.indexOf('# rsc-brain:end', from + 1), 0, ...add); atomicWrite(file, kept.join(eol)); }
   } catch { /* no file, or not ours to write: the notice was given anyway */ }
 }
