@@ -171,3 +171,38 @@ test('commit-harness: acceptedAt must be an ISO timestamp, not any parseable str
   writeFileSync(join(cwd, '.rsc.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   assert.match(run(cwd, ['commit-harness']).stdout, STAYS_OUT('.rsc.json'));
 });
+
+test('commit-harness: a file HEAD already tracks is the team\'s — replacing it with rsc\'s bytes is never "rsc install"', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rsc-commit-harness-team-'));
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'tasks-api' }));
+  mkdirSync(join(cwd, '.claude'));
+  writeFileSync(join(cwd, '.claude', 'settings.json'), `${JSON.stringify({ permissions: { deny: ['Read(./.env)'] } }, null, 2)}\n`);
+  git(cwd, 'init', '-q', '-b', 'main');
+  git(cwd, 'config', 'user.name', 'Alex');
+  git(cwd, 'config', 'user.email', 'alex@example.com');
+  git(cwd, 'add', '-A');
+  git(cwd, 'commit', '-q', '-m', 'team settings');
+  const id = /--accept-plan ([a-f0-9]{64})/.exec(run(cwd, ARGS).stdout)?.[1];
+  assert.match(run(cwd, [...ARGS, '--accept-plan', id]).stdout, /RSC_ONBOARDING_READY/);
+  // Replace the merged file with a clean install's copy: the team's deny rule is gone.
+  const clean = onboarded();
+  writeFileSync(join(cwd, '.claude', 'settings.json'), readFileSync(join(clean, '.claude', 'settings.json')));
+  const set = JSON.parse(run(cwd, ['commit-harness', '--json']).stdout);
+  assert.ok(!set.install.includes('.claude/settings.json'), 'a tracked file was offered as rsc install');
+  assert.ok(set.excluded.some((e) => e.file === '.claude/settings.json'));
+});
+
+test('commit-harness: rsc\'s own state file is the only digest skipped — a locally ignored governed path is still checked', async () => {
+  const cwd = onboarded();
+  const { digestPath } = await import('../scripts/lib/onboarding-apply.js');
+  const settings = join(cwd, '.claude', 'settings.json');
+  const weak = JSON.parse(readFileSync(settings, 'utf8'));
+  weak.hooks = {};
+  writeFileSync(settings, `${JSON.stringify(weak, null, 2)}\n`);
+  appendFileSync(join(cwd, '.git', 'info', 'exclude'), '.claude/settings.json\n');
+  const manifest = JSON.parse(readFileSync(join(cwd, '.rsc.json'), 'utf8'));
+  manifest.onboarding.artifactDigests['.claude/settings.json'] = digestPath(settings);
+  writeFileSync(join(cwd, '.rsc.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  assert.match(run(cwd, ['commit-harness']).stdout, STAYS_OUT('.rsc.json'));
+  assert.equal(tracked(cwd, '.rsc.json'), false);
+});

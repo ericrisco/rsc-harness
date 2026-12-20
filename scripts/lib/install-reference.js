@@ -85,9 +85,9 @@ function digestsVerified(root, dir) {
   for (const [k, v] of Object.entries(mine)) {
     if (v === ref[k]) continue;
     const rel = k.replace(/\/$/, '');
-    // Machine-local state git ignores (e.g. .claude/skills/.rsc-state.json, absolute paths) never
-    // travels in a commit; each clone writes its own, so its digest says nothing to verify.
-    if (git(root, ['check-ignore', '-q', '--', rel]).status === 0) continue;
+    // rsc's own machine-local state file (absolute paths, never committed): each clone writes its
+    // own, so its digest says nothing to verify. Only that file, never any locally ignored path.
+    if (/(^|\/)\.rsc-state\.json$/.test(rel)) continue;
     const verified = VERIFY[rel] ? VERIFY[rel](root, dir) : sameFile(join(root, rel), join(dir, rel));
     if (!verified || v !== digestPath(join(root, rel))) return false;
   }
@@ -194,7 +194,11 @@ export async function commitSet(root) {
     const install = [];
     const excluded = [];
     for (const p of candidates) {
-      const verified = VERIFY[p] ? VERIFY[p](root, dir) : sameFile(join(root, p), join(dir, p));
+      // A file HEAD already tracks is the team's, not rsc's fresh install: replacing it with rsc's
+      // bytes (e.g. dropping a committed deny rule or hook) is a change a person must review.
+      // .gitignore has its own rule, which keeps HEAD's lines.
+      const tracked = !VERIFY[p] && git(root, ['cat-file', '-e', `HEAD:${p}`]).status === 0;
+      const verified = !tracked && (VERIFY[p] ? VERIFY[p](root, dir) : sameFile(join(root, p), join(dir, p)));
       if (verified) install.push(p);
       else excluded.push({ file: p, tier: await tierOf(root, p) });
     }

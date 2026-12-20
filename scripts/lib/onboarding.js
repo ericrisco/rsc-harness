@@ -259,6 +259,10 @@ export const SKILL_PURPOSE = Object.freeze({
 const CHAIN = new Set(['asdd', 'constitution', 'sdd-init', 'specify', 'clarify', 'plan', 'tasks', 'analyze', 'implement', 'verify', 'review', 'ship']);
 const STACK_LABEL = { typescript: 'TypeScript', nodejs: 'Node.js', nestjs: 'NestJS', nextjs: 'Next.js', react: 'React', python: 'Python', go: 'Go', rust: 'Rust', php: 'PHP', laravel: 'Laravel', flutter: 'Flutter', svelte: 'Svelte' };
 
+// Paths come from the scanned tree, a clone may be hostile: a newline in a file name must never
+// start a line of its own (an "AGENT:" instruction) in the plan an agent reads. Same rule as oneLine.
+const safePath = (p) => String(p).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+
 function skillReason(id, { detected, evidence, isSoftware, practisesSdd, scope, projectKind, catalog }) {
   const purpose = SKILL_PURPOSE[id]
     || (() => {
@@ -266,14 +270,14 @@ function skillReason(id, { detected, evidence, isSoftware, practisesSdd, scope, 
       return d.length > 110 ? `${d.slice(0, 107).replace(/\s+\S*$/, '')}…` : d;
     })();
   if (detected) {
-    const from = evidence.stackEvidence?.[id];
+    const from = evidence.stackEvidence?.[id] && safePath(evidence.stackEvidence[id]);
     const label = STACK_LABEL[id] || id;
     return `Detected ${label}${from ? ` (${from})` : ''} in this project: the ${label} stack skill.`;
   }
   if (id === 'design' || id === 'ux') {
     if (!Array.isArray(evidence.uiFiles)) return `In every harness. ${purpose}`;
     return evidence.uiFiles.length
-      ? `UI found here (${evidence.uiFiles.join(', ')}). ${purpose}`
+      ? `UI found here (${evidence.uiFiles.slice(0, 5).map(safePath).join(', ')}). ${purpose}`
       : `In every harness; no UI files found here, so it stays idle (only its description is loaded). ${purpose}`;
   }
   if (CHAIN.has(id)) {
