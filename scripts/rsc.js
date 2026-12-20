@@ -11,7 +11,7 @@ import {
   effectiveAgentModel, writeAgentsDetailed, readDeveloperTier, AGENT_MODEL_INHERIT, AGENT_TARGET_IDS,
 } from '../targets/agents.js';
 import { doctor, doctorCauses, doctorNotes } from './doctor.js';
-import { ask, say, select, pickFrom, banner, confirm, isInteractive, setPlainOutput, agentChoices } from './lib/ui.js';
+import { ask, say, select, pickFrom, banner, confirm, isInteractive, humanAtTerminal, setPlainOutput, agentChoices } from './lib/ui.js';
 import { emojiOff } from '../targets/emoji-policy.mjs';
 import { refreshRegistry, registryStatus } from './lib/registry.js';
 import { audit, writeAuditReport, recordAuditBaseline } from './audit.js';
@@ -28,7 +28,7 @@ import {
   normalizeOnboarding, missingOnboardingFields, scanProject,
   buildOnboardingPlan, decodeGoal, encodeGoal, identifyPlan, recommendDeferredComponents,
 } from './lib/onboarding.js';
-import { ONBOARDING_REQUIRED_HINT, constitutionPendingLine, harnessCommitCommand, nextStepLines, planAgentLines } from './lib/onboarding-text.js';
+import { ONBOARDING_REQUIRED_HINT, constitutionPendingLine, harnessCommitCommand, nextStepLines, planAgentLines, summarizePaths } from './lib/onboarding-text.js';
 import { applyAcceptedOnboarding, verifyOnboarding, ensureHarnessSkeleton, harnessReadiness } from './lib/onboarding-apply.js';
 import { CONSTITUTION_PATH, constitutionIsDraft, ensureConstitutionDraft } from './lib/constitution-draft.js';
 
@@ -192,13 +192,17 @@ function markMaintenanceDrift(action) {
 }
 
 function renderPlan(plan, planId) {
+  // N02 — a person at a terminal answers with the prompt below the plan; the exact accept command and
+  // the full list of managed paths (100+ lines) are for agents and scripts, who still get both.
+  const human = humanAtTerminal();
   say('RSC_ONBOARDING_PLAN');
   say(`Plan id: ${planId}`);
   say(`Project: ${plan.record.projectKind}${plan.record.softwareScope ? ` (${plan.record.softwareScope})` : ''}`);
   say(`Technical level: ${plan.record.technicalLevel}`);
   say(`Workflow: ${plan.record.workflow === 'branches' ? 'branches + pull request (the default branch is closed for the agent; it asks before each code change where it goes)' : 'straight on the default branch (no branch questions)'}`);
-  say(`Emoji: ${plan.record.emoji === 'off' ? 'off (no emoji in replies, commits or rsc messages; rsc writes .rsc/.no-emoji)' : 'on (as before)'}`);
-  for (const line of planAgentLines(plan.record, { interactive: isInteractive() })) say(line);
+  // N01: «as before» meant nothing on a first install; «on» is rsc's default either way.
+  say(`Emoji: ${plan.record.emoji === 'off' ? 'off (no emoji in replies, commits or rsc messages; rsc writes .rsc/.no-emoji)' : "on (rsc's default)"}`);
+  for (const line of planAgentLines(plan.record, { human })) say(line);
   say(`Targets: ${plan.policy.targets.join(', ')}`);
   say('Selected:');
   for (const decision of plan.decisions.filter((d) => d.state === 'selected')) say(`  + ${decision.kind}/${decision.id} — ${decision.reason}`);
@@ -206,8 +210,12 @@ function renderPlan(plan, planId) {
   for (const decision of plan.decisions.filter((d) => d.state === 'deferred')) say(`  - ${decision.kind}/${decision.id} — ${decision.reason} Reevaluate: ${decision.reevaluateWhen.join('; ')}`);
   say('Excluded:');
   for (const decision of plan.decisions.filter((d) => d.state === 'excluded')) say(`  × ${decision.kind}/${decision.id} — ${decision.reason}`);
-  say('Managed paths:');
-  for (const path of plan.governedPaths) say(`  ${path}`);
+  if (human && !argv.includes('--show-paths')) {
+    say(`Managed paths: ${plan.governedPaths.length} — ${summarizePaths(plan.governedPaths)}. To list every one: add --show-paths.`);
+  } else {
+    say('Managed paths:');
+    for (const path of plan.governedPaths) say(`  ${path}`);
+  }
   // The scaffolding is written once and then belongs to the person, so it is not a managed (digested)
   // path — but it IS written by this plan, and a plan that does not show it is not the whole plan.
   if ((plan.floorPaths || []).includes('01-TOOLS/_TEMPLATE/')) {
@@ -218,7 +226,7 @@ function renderPlan(plan, planId) {
     say('Your own skills this plan replaces:');
     for (const path of plan.replacesUserSkills) say(`  ! ${path} — already here and not put by rsc; the catalog skill of the same name takes its place, and yours is kept in .rsc/backups/`);
     say('  To keep yours, rename its folder (for example review → review-own) and generate the plan again.');
-    if (!isInteractive()) say('  AGENT: name each of these to the user before accepting, and ask whether to replace or rename.');
+    if (!human) say('  AGENT: name each of these to the user before accepting, and ask whether to replace or rename.');
   }
   if (plan.evidence.parentHarness) say(`Parent harness detected at ${plan.evidence.parentHarness}; it is not inherited by this plan.`);
   // Pinned to the version that computed this plan. The id is a hash of the plan, and the plan
@@ -236,7 +244,7 @@ function renderPlan(plan, planId) {
     `--target ${plan.record.targets.join(',')}`,
     `--accept-plan ${planId}`,
   ];
-  say(`Accept exactly this plan: ${pieces.join(' ')}`);
+  if (!human) say(`Accept exactly this plan: ${pieces.join(' ')}`);
 }
 
 async function runOnboarding(targets) {

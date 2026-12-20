@@ -219,7 +219,7 @@ export function scanProject(root = process.cwd()) {
 // Why each skill of the harness is in the plan, in a few words a newcomer can check against their own
 // project. The plan used to give every skill the same sentence («Included in the development workflow
 // for small software»), so a person reading it to decide learned nothing (E2E 2026-12-19, F07). A
-// skill joins the harness → it gets a line here; `tests/onboarding-plan-reasons.test.js` fails until it does.
+// skill joins the harness → it gets a line here; `tests/newcomer-onboarding.test.js` fails until it does.
 export const SKILL_PURPOSE = Object.freeze({
   orient: 'How the assistant talks to you: short answers, analogies if you asked for them.',
   suggest: 'Notices when a request needs a skill that is not installed, and offers it.',

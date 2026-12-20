@@ -10,10 +10,11 @@ export const ONBOARDING_REQUIRED_HINT = 'rsc needs a few answers before it write
 /**
  * F09 — the `AGENT:` lines of the plan are instructions for an assistant relaying the plan to a
  * person. A person reading the plan in their own terminal just answered those questions, so they are
- * shown only when nobody is at the terminal.
+ * hidden for a person at a terminal (`humanAtTerminal` in ui.js: a TTY and no agent environment);
+ * an agent driving a pseudo-terminal still gets them.
  */
-export function planAgentLines(record, { interactive }) {
-  if (interactive) return [];
+export function planAgentLines(record, { human }) {
+  if (human) return [];
   return [
     'AGENT: ask the person «¿Quieres emoji en las respuestas, los commits y los mensajes de rsc? (sí | no; por defecto sí)». If their answer differs from the line above, generate the plan again with --emoji <on|off>.',
     ...(record.softwareScope ? ['AGENT: ask the person «¿Los cambios de código van directos a main, o con ramas y pull request?» (main | branches; branches is for long-lived, complex code). If their answer differs from the line above, generate the plan again with --workflow <answer>.'] : []),
@@ -75,4 +76,16 @@ export function nextStepLines({ cwd, plan, targetLabels, emoji = true }) {
     `  2. Open ${assistants} in this folder (restart it if it is already open, so it loads the skills).`,
     `  3. Ask for a first small task in your own words, e.g. ${software ? '"add input validation to one endpoint, with a test"' : '"write a first wiki page about this project"'}; rsc keeps its notes in 02-DOCS/.`,
   ];
+}
+
+/** N02 — «.claude/skills/ (35) · .rsc/ (31) · .gitignore …»: where the managed paths are, in one line. */
+export function summarizePaths(paths) {
+  const groups = new Map();
+  for (const p of paths) {
+    const parts = String(p).replace(/\/$/, '').split('/');
+    const key = parts.length > 2 ? `${parts.slice(0, 2).join('/')}/` : parts.length === 2 ? `${parts[0]}/` : parts[0];
+    groups.set(key, (groups.get(key) || 0) + 1);
+  }
+  return [...groups].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([k, n]) => (n > 1 ? `${k} (${n})` : k)).join(' · ');
 }

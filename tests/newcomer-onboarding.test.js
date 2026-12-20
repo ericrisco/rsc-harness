@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { buildOnboardingPlan, normalizeOnboarding, scanProject, SKILL_PURPOSE } from '../scripts/lib/onboarding.js';
 import { loadManifest, skillsForProfile } from '../scripts/lib/manifest.js';
-import { agentChoices, initialSelection } from '../scripts/lib/ui.js';
-import { planAgentLines, nextStepLines, constitutionPendingLine } from '../scripts/lib/onboarding-text.js';
+import { agentChoices, agentDriven, initialSelection } from '../scripts/lib/ui.js';
+import { planAgentLines, nextStepLines, constitutionPendingLine, summarizePaths } from '../scripts/lib/onboarding-text.js';
 
 // A newcomer installed rsc into a small TypeScript API and read every line it printed
 // (E2E 2026-12-19, «Álex»). Each test below is one of the places where what rsc printed did not
@@ -138,10 +138,52 @@ test('F08 · the deferred reasons agree with what was selected', () => {
 
 test('F09 · AGENT instructions are for agents: hidden from a person at a terminal, kept otherwise', () => {
   const record = normalizeOnboarding(smallRecord);
-  assert.deepEqual(planAgentLines(record, { interactive: true }), []);
-  const agent = planAgentLines(record, { interactive: false });
+  assert.deepEqual(planAgentLines(record, { human: true }), []);
+  const agent = planAgentLines(record, { human: false });
   assert.equal(agent.length, 3);
   for (const line of agent) assert.ok(line.startsWith('AGENT: '));
+});
+
+// Review round 2: a terminal is not proof of a person — an agent can drive rsc through a pty.
+test('F09 · an agent environment counts as an agent even at a terminal', () => {
+  assert.equal(agentDriven({}), false);
+  for (const name of ['CLAUDECODE', 'CODEX_SANDBOX', 'GEMINI_CLI', 'CURSOR_AGENT', 'RSC_AGENT']) {
+    assert.equal(agentDriven({ [name]: '1' }), true, name);
+  }
+  assert.equal(agentDriven({ RSC_AGENT: '0' }), false);
+});
+
+// What a person sees in a real terminal: no AGENT lines, no accept command, managed paths in one line
+// (N02), and no «as before» on a first install (N01). And the same plan driven by an agent in a pty.
+const PTY = join(ROOT, 'tests', 'helpers', 'pty-run.py');
+const hasPython = spawnSync('python3', ['-c', 'import pty'], { encoding: 'utf8' }).status === 0;
+const inPty = (cwd, extraEnv) => {
+  const clean = { ...env, PTY_ANSWER_AT: 'Accept this exact harness plan', ...extraEnv };
+  for (const name of ['CLAUDECODE', 'CODEX_SANDBOX', 'GEMINI_CLI', 'CURSOR_AGENT', 'RSC_AGENT']) if (!(name in extraEnv)) delete clean[name];
+  const out = spawnSync('python3', [PTY, process.execPath, CLI, ...ARGS], { cwd, encoding: 'utf8', env: clean, timeout: 90000 });
+  return out.stdout.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').replace(/\r/g, '');
+};
+
+test('N01/N02/F09 · the plan a person reads at a terminal is the plan, not the agent protocol', { skip: !hasPython && 'python3 with pty is not available' }, () => {
+  const cwd = tasksApi();
+  const human = inPty(cwd, {});
+  assert.match(human, /RSC_ONBOARDING_PLAN/, human.slice(0, 500));
+  assert.doesNotMatch(human, /^AGENT: /m);
+  assert.doesNotMatch(human, /Accept exactly this plan:|--accept-plan/);
+  assert.match(human, /^Managed paths: \d+ — .*\.claude\/skills\/ \(\d+\).* To list every one: add --show-paths\.$/m);
+  assert.doesNotMatch(human, /^ {2}\.rsc\/session-start\.mjs$/m, 'not one line per path');
+  assert.match(human, /^Emoji: on \(rsc's default\)$/m);
+  assert.doesNotMatch(human, /as before/);
+  assert.match(human, /Cancelled — nothing was touched\./);
+
+  const agent = inPty(cwd, { CLAUDECODE: '1' });
+  assert.match(agent, /^AGENT: /m);
+  assert.match(agent, /Accept exactly this plan: .*--accept-plan [a-f0-9]{64}/);
+});
+
+test('N02 · managed paths summarised by folder, biggest first', () => {
+  assert.equal(summarizePaths(['.claude/skills/a', '.claude/skills/b', '.rsc/x.mjs', '.rsc.json', '02-DOCS/wiki/harness/d.md']),
+    '.claude/skills/ (2) · .rsc.json · .rsc/ · 02-DOCS/wiki/');
 });
 
 test('F10 · after READY, three next steps: the exact commit, the assistant to open, a first task', () => {

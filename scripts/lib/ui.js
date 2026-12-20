@@ -49,6 +49,17 @@ function interactive() {
 // a terminal run and a CI run drift apart.
 export const isInteractive = interactive;
 
+// Environment variables coding agents set in the commands they run. A terminal is not proof of a
+// person: an agent can drive rsc through a pseudo-terminal, and then the lines addressed to it
+// (`AGENT: …`, the exact `--accept-plan` command) must still reach it. Best effort and documented as
+// such: CLAUDECODE (Claude Code), CODEX_SANDBOX (Codex CLI), GEMINI_CLI (Gemini CLI), CURSOR_AGENT
+// (Cursor), plus RSC_AGENT=1 for any other tool that wants to say so.
+export const AGENT_ENV = Object.freeze(['CLAUDECODE', 'CODEX_SANDBOX', 'GEMINI_CLI', 'CURSOR_AGENT', 'RSC_AGENT']);
+export const agentDriven = (env = process.env) => AGENT_ENV.some((name) => Boolean(env[name]) && env[name] !== '0');
+
+/** A person at a terminal: a TTY, and no sign that an agent is the one typing. */
+export const humanAtTerminal = (env = process.env) => interactive() && !agentDriven(env);
+
 const C = {
   dim: (s) => `\x1b[2m${s}\x1b[22m`,
   bold: (s) => `\x1b[1m${s}\x1b[22m`,
