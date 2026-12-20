@@ -420,11 +420,33 @@ test('ks40 · an install puts the module next to the adapter, and the CLI switch
   cli('knowledge-sync', 'off');
   assert.ok(existsSync(join(eric, '.rsc', OPT_OUT)));
   assert.deepEqual(readManifest(eric).optOuts, ['knowledge-sync'], 'a project decision travels in .rsc.json');
-  assert.equal(JSON.parse(cli('knowledge-sync', 'status')).reason, 'opted-out');
+  assert.equal(JSON.parse(cli('knowledge-sync', 'status', '--json')).reason, 'opted-out');
+  assert.match(cli('knowledge-sync', 'status'), /^Knowledge sync is not running here: it is turned off for this project/);
   cli('knowledge-sync', 'on');
   assert.equal(existsSync(join(eric, '.rsc', OPT_OUT)), false);
   assert.deepEqual(readManifest(eric).optOuts, []);
-  assert.equal(JSON.parse(cli('knowledge-sync', 'status')).active, true);
+  assert.equal(JSON.parse(cli('knowledge-sync', 'status', '--json')).active, true);
+});
+
+// E2E 2026-12-19 (F43): a teammate's note arrived one or two messages late, and nothing said it was on
+// its way; `status` was a JSON object. One line now says what waits, from whom, and when it lands.
+test('ks65 · status says in one line what is waiting, from whom, and what of yours goes up', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, ana } = team();
+  quiet(eric);
+  assert.match(knowledgeSummary(eric), /^Knowledge sync is on: nothing waiting in either direction/);
+  write(ana, '02-DOCS/wiki/convenciones.md', 'tabs\n');
+  turn(ana);
+  work(eric, 'fetch');
+  assert.equal(knowledgeSummary(eric).replace(/ \(last fetch [^)]*\)\.$/, ''),
+    'Knowledge sync: 1 change from Ana waiting on rsc/knowledge (02-DOCS/wiki/convenciones.md); they come into this branch with your next message');
+  write(eric, '02-DOCS/wiki/mia.md', 'mine\n');
+  assert.match(knowledgeSummary(eric), /1 file of yours goes up when the turn ends/);
+  message(eric);
+  assert.doesNotMatch(knowledgeSummary(eric), /waiting on rsc\/knowledge/, 'brought in: nothing left waiting');
+  const cli = execFileSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), 'knowledge-sync', 'status'],
+    { cwd: eric, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.equal(cli.trim().split('\n').length, 1, 'one line');
 });
 
 test('ks41 · wired apart from the memory: its own entries, removable without touching the memory', async () => {

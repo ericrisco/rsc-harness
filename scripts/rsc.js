@@ -1040,10 +1040,11 @@ async function main() {
         return;
       }
       if (sub === 'status') {
-        const { knowledgeStatus } = await import('../targets/knowledge-sync.mjs');
-        return void say(JSON.stringify(knowledgeStatus(root), null, 2));
+        const { knowledgeStatus, knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+        // F43 — one line for a person; the object for programs, with --json.
+        return void say(argv.includes('--json') ? JSON.stringify(knowledgeStatus(root), null, 2) : knowledgeSummary(root));
       }
-      say('Use: npx @ericrisco/rsc knowledge-sync on|off|status');
+      say('Use: npx @ericrisco/rsc knowledge-sync on|off|status [--json]');
       process.exitCode = 2;
       return;
     }

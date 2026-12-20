@@ -948,10 +948,74 @@ export function knowledgeStatus(root) {
     exchangeBranch: KNOWLEDGE_BRANCH,
     queued: s.queue.length,
     pendingNotices: s.notices.length,
+    incoming: reason ? { files: [], authors: [] } : incomingKnowledge(root),
     lastFetch: s.lastFetch ? new Date(s.lastFetch).toISOString() : null,
     paths: [...KNOWLEDGE],
     neverSynced: [...PERSONAL],
   };
+}
+
+/**
+ * What is waiting to come down into this branch, as of the last fetch, without touching anything:
+ * the same files `applyIncoming` would bring, grouped by who changed them last. Read-only — no
+ * fetch, no state written — so `status` can be run at any time.
+ */
+export function incomingKnowledge(root) {
+  const s = readState(root);
+  const branch = line(root, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  const tip = line(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${KNOWLEDGE_BRANCH}`]);
+  if (!branch || branch === 'HEAD' || !tip) return { files: [], authors: [] };
+  let seen = s.seenBy?.[branch];
+  if (!seen || !line(root, ['rev-parse', '--verify', '--quiet', `${seen}^{commit}`])) seen = line(root, ['merge-base', 'HEAD', tip]) || tip;
+  if (seen === tip) return { files: [], authors: [] };
+  const files = zlist(git(root, ['diff', '--name-only', '--no-renames', '-z', seen, tip, '--', ...KNOWLEDGE]))
+    .filter(isKnowledge).filter((f) => worktreeBlob(root, f) !== blob(root, tip, f)).slice(0, MAX_FILES);
+  const me = line(root, ['config', 'user.email']) || '';
+  const authors = new Map();
+  for (const f of files) {
+    const last = (line(root, ['rev-list', '-1', `${seen}..${tip}`, '--', f]) || '');
+    const [name, email] = (line(root, ['log', '-1', '--format=%an%x09%ae', last]) || '').split('\t');
+    const who = !last || s.ours.includes(last) || (me && email === me) ? 'you, from another branch' : clean(name || 'someone', 30);
+    authors.set(who, (authors.get(who) || 0) + 1);
+  }
+  return { files, authors: [...authors].map(([who, count]) => ({ who, count })) };
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const REASON_TEXT = {
+  'no-harness': 'there is no .rsc.json here',
+  'opted-out': 'it is turned off for this project (`rsc knowledge-sync on` turns it back on)',
+  'not-a-repo': 'this folder is not a git repository',
+  'harness-not-at-repo-root': 'the harness is not at the root of the git repository',
+  'no-origin': 'the repository has no `origin` remote to share through',
+  'no-knowledge-folders': 'there is no 01-TOOLS/ or 02-DOCS/wiki/ yet',
+};
+
+/**
+ * `rsc knowledge-sync status` for a person, in one line: what is waiting to come down and from whom,
+ * and what of yours is waiting to go up. E2E 2026-12-19 (F43): a teammate's note arrived a message or
+ * two late and nothing said it was on its way; the status was a JSON object.
+ */
+export function knowledgeSummary(root) {
+  const reason = inactiveReason(root);
+  if (reason) return `Knowledge sync is not running here: ${REASON_TEXT[reason] || reason}.`;
+  const s = readState(root);
+  const parts = [];
+  const incoming = incomingKnowledge(root);
+  if (incoming.files.length) {
+    const from = incoming.authors.map((a) => (incoming.authors.length > 1 ? `${a.count} from ${a.who}` : a.who)).join(', ');
+    const closed = (line(root, ['rev-parse', '--abbrev-ref', 'HEAD']) === defaultBranch(root)) && trunkClosed(root);
+    parts.push(`${plural(incoming.files.length, 'change', 'changes')} ${incoming.authors.length > 1 ? `(${from})` : `from ${from}`} waiting on ${KNOWLEDGE_BRANCH} (${listed(incoming.files, 3).replace(/ y (\d+) más$/, ' and $1 more')})${closed
+      ? '; this branch is closed, so they arrive with your next pull or on the first message in a working branch'
+      : '; they come into this branch with your next message'}`);
+  }
+  let local = [];
+  try { local = changedKnowledge(root); } catch { /* unreadable status: say nothing about it */ }
+  if (local.length) parts.push(`${plural(local.length, 'file', 'files')} of yours ${local.length === 1 ? 'goes' : 'go'} up when the turn ends`);
+  if (s.queue.length) parts.push(`${plural(s.queue.length, 'commit', 'commits')} of yours waiting to go up to ${KNOWLEDGE_BRANCH}`);
+  const fetched = s.lastFetch ? `last fetch ${new Date(s.lastFetch).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'never fetched yet';
+  if (!parts.length) return `Knowledge sync is on: nothing waiting in either direction (${fetched}).`;
+  return `Knowledge sync: ${parts.join('; ')} (${fetched}).`;
 }
 
 // ------------------------------------------------------------------ detached worker
