@@ -10,8 +10,8 @@ import {
   stackAgentNames, targetHasAgents, isValidAgentModel, agentModelSetting, targetInheritsByDefault,
   effectiveAgentModel, writeAgentsDetailed, readDeveloperTier, AGENT_MODEL_INHERIT, AGENT_TARGET_IDS,
 } from '../targets/agents.js';
-import { doctor } from './doctor.js';
-import { ask, say, select, pickFrom, banner, confirm, isInteractive, setPlainOutput } from './lib/ui.js';
+import { doctor, doctorCauses, doctorNotes } from './doctor.js';
+import { ask, say, select, pickFrom, banner, confirm, isInteractive, humanAtTerminal, setPlainOutput, agentChoices } from './lib/ui.js';
 import { emojiOff } from '../targets/emoji-policy.mjs';
 import { refreshRegistry, registryStatus } from './lib/registry.js';
 import { audit, writeAuditReport, recordAuditBaseline } from './audit.js';
@@ -28,6 +28,7 @@ import {
   normalizeOnboarding, missingOnboardingFields, scanProject,
   buildOnboardingPlan, decodeGoal, encodeGoal, identifyPlan, recommendDeferredComponents,
 } from './lib/onboarding.js';
+import { ONBOARDING_REQUIRED_HINT, commitHarnessCommand, constitutionPendingLine, harnessCommitCommand, nextStepLines, planAgentLines, summarizePaths } from './lib/onboarding-text.js';
 import { applyAcceptedOnboarding, verifyOnboarding, ensureHarnessSkeleton, harnessReadiness } from './lib/onboarding-apply.js';
 import { CONSTITUTION_PATH, constitutionIsDraft, ensureConstitutionDraft } from './lib/constitution-draft.js';
 
@@ -49,7 +50,7 @@ if (['--version', '-v', 'version'].includes(rawArgv[0])) {
   process.exit(0);
 }
 const GENERAL_HELP = [
-  'Use: npx @ericrisco/rsc onboard | reassess | add <id...> | install --profile <p> | consult "<text>" | list | capabilities [--full|gap-log] | audit | registry refresh | doctor | sync | agent-model <target> <model|inherit|status> | agents [status|reset <name|--all>] | memory <on|off|status|save|resume|learn|metrics> | emoji <on|off|status> | isolation <on|off|always|status> | risk [--base <ref>] [paths…] | spec gate [specs…] | review consolidate|ledger|escapes | ingest <file...> | copy check <file> | copy rules | sello <on|off|status|…> | worktrees [reap [path] [--confirm]] | backups | restore <id|latest> | upgrade | repair | uninstall <id...> | purge | help',
+  'Use: npx @ericrisco/rsc onboard | reassess | add <id...> | install --profile <p> | consult "<text>" | list | capabilities [--full|gap-log] | audit | registry refresh | doctor | sync | agent-model <target> <model|inherit|status> | agents [status|reset <name|--all>] | memory <on|off|status|save|resume|learn|metrics> | emoji <on|off|status> | isolation <on|off|always|status> | risk [--base <ref>] [paths…] | commit-harness [--show-command] | spec gate [specs…] | review consolidate|ledger|escapes | ingest <file...> | copy check <file> | copy rules | sello <on|off|status|…> | worktrees [reap [path] [--confirm]] | backups | restore <id|latest> | upgrade | repair | uninstall <id...> | purge | help',
   'Any command takes --target <claude|codex|cursor|copilot|gemini|…> (comma-separate for several)',
   '   → without it, rsc uses the assistant already installed here; if two are, it asks instead of guessing.',
 ].join('\n');
@@ -80,7 +81,7 @@ const PURGE_HELP = [
 const GLOBAL_VALUE_FLAGS = new Set([
   '--topic', '--target', '--technical-level', '--accompaniment', '--project-kind', '--goal', '--goal-base64', '--software-scope', '--workflow', '--emoji', '--accept-plan',
 ]);
-const COMMANDS = new Set(['ingest', 'copy', 'onboard', 'reassess', 'add', 'install', 'consult', 'catalog', 'audit', 'list', 'doctor', 'memory', 'knowledge-sync', 'git-permissions', 'agent-model', 'agents', 'emoji', 'main', 'isolation', 'sync', 'backups', 'restore', 'upgrade', 'registry', 'worktrees', 'capabilities', 'review', 'risk', 'spec', 'sello', 'repair', 'uninstall', 'purge']);
+const COMMANDS = new Set(['ingest', 'copy', 'onboard', 'reassess', 'add', 'install', 'consult', 'catalog', 'audit', 'list', 'doctor', 'memory', 'knowledge-sync', 'git-permissions', 'agent-model', 'agents', 'emoji', 'main', 'isolation', 'sync', 'backups', 'restore', 'upgrade', 'registry', 'worktrees', 'capabilities', 'review', 'risk', 'commit-harness', 'spec', 'sello', 'repair', 'uninstall', 'purge']);
 // Sync preserves project decisions. Only these explicit transitions clear an opt-out;
 // a missing local marker alone does not revoke a teammate's declared decision.
 const EXPLICIT_REARMS = {
@@ -153,6 +154,7 @@ function onboardingRequired(raw, action = 'onboard') {
       target: 'Which assistants? (claude, codex, gemini, cursor, opencode, …)',
     },
   };
+  console.error(ONBOARDING_REQUIRED_HINT);
   console.error(`RSC_ONBOARDING_REQUIRED ${JSON.stringify(payload)}`);
   process.exitCode = 2;
 }
@@ -190,15 +192,17 @@ function markMaintenanceDrift(action) {
 }
 
 function renderPlan(plan, planId) {
+  // N02 — a person at a terminal answers with the prompt below the plan; the exact accept command and
+  // the full list of managed paths (100+ lines) are for agents and scripts, who still get both.
+  const human = humanAtTerminal();
   say('RSC_ONBOARDING_PLAN');
   say(`Plan id: ${planId}`);
   say(`Project: ${plan.record.projectKind}${plan.record.softwareScope ? ` (${plan.record.softwareScope})` : ''}`);
   say(`Technical level: ${plan.record.technicalLevel}`);
   say(`Workflow: ${plan.record.workflow === 'branches' ? 'branches + pull request (the default branch is closed for the agent; it asks before each code change where it goes)' : 'straight on the default branch (no branch questions)'}`);
-  say(`Emoji: ${plan.record.emoji === 'off' ? 'off (no emoji in replies, commits or rsc messages; rsc writes .rsc/.no-emoji)' : 'on (as before)'}`);
-  say('AGENT: ask the person «¿Quieres emoji en las respuestas, los commits y los mensajes de rsc? (sí | no; por defecto sí)». If their answer differs from the line above, generate the plan again with --emoji <on|off>.');
-  if (plan.record.softwareScope) say('AGENT: ask the person «¿Los cambios de código van directos a main, o con ramas y pull request?» (main | branches; branches is for long-lived, complex code). If their answer differs from the line above, generate the plan again with --workflow <answer>.');
-  say('AGENT: before accepting, read these values back to the person and check each one is what they answered.');
+  // N01: «as before» meant nothing on a first install; «on» is rsc's default either way.
+  say(`Emoji: ${plan.record.emoji === 'off' ? 'off (no emoji in replies, commits or rsc messages; rsc writes .rsc/.no-emoji)' : "on (rsc's default)"}`);
+  for (const line of planAgentLines(plan.record, { human })) say(line);
   say(`Targets: ${plan.policy.targets.join(', ')}`);
   say('Selected:');
   for (const decision of plan.decisions.filter((d) => d.state === 'selected')) say(`  + ${decision.kind}/${decision.id} — ${decision.reason}`);
@@ -206,8 +210,12 @@ function renderPlan(plan, planId) {
   for (const decision of plan.decisions.filter((d) => d.state === 'deferred')) say(`  - ${decision.kind}/${decision.id} — ${decision.reason} Reevaluate: ${decision.reevaluateWhen.join('; ')}`);
   say('Excluded:');
   for (const decision of plan.decisions.filter((d) => d.state === 'excluded')) say(`  × ${decision.kind}/${decision.id} — ${decision.reason}`);
-  say('Managed paths:');
-  for (const path of plan.governedPaths) say(`  ${path}`);
+  if (human && !argv.includes('--show-paths')) {
+    say(`Managed paths: ${plan.governedPaths.length} — ${summarizePaths(plan.governedPaths)}. To list every one: add --show-paths.`);
+  } else {
+    say('Managed paths:');
+    for (const path of plan.governedPaths) say(`  ${path}`);
+  }
   // The scaffolding is written once and then belongs to the person, so it is not a managed (digested)
   // path — but it IS written by this plan, and a plan that does not show it is not the whole plan.
   if ((plan.floorPaths || []).includes('01-TOOLS/_TEMPLATE/')) {
@@ -218,7 +226,7 @@ function renderPlan(plan, planId) {
     say('Your own skills this plan replaces:');
     for (const path of plan.replacesUserSkills) say(`  ! ${path} — already here and not put by rsc; the catalog skill of the same name takes its place, and yours is kept in .rsc/backups/`);
     say('  To keep yours, rename its folder (for example review → review-own) and generate the plan again.');
-    say('  AGENT: name each of these to the user before accepting, and ask whether to replace or rename.');
+    if (!human) say('  AGENT: name each of these to the user before accepting, and ask whether to replace or rename.');
   }
   if (plan.evidence.parentHarness) say(`Parent harness detected at ${plan.evidence.parentHarness}; it is not inherited by this plan.`);
   // Pinned to the version that computed this plan. The id is a hash of the plan, and the plan
@@ -236,7 +244,7 @@ function renderPlan(plan, planId) {
     `--target ${plan.record.targets.join(',')}`,
     `--accept-plan ${planId}`,
   ];
-  say(`Accept exactly this plan: ${pieces.join(' ')}`);
+  if (!human) say(`Accept exactly this plan: ${pieces.join(' ')}`);
 }
 
 async function runOnboarding(targets) {
@@ -351,8 +359,13 @@ function emitHarnessReadiness(plan, planId) {
     say(`RSC_ONBOARDING_READY ${planId}`);
     // Listo no es «nada pendiente»: el borrador se nombra para que la cadena SDD lo complete primero.
     if ((plan.floorPaths || []).includes(CONSTITUTION_PATH) && constitutionIsDraft(process.cwd())) {
-      say(`  Pending: ${CONSTITUTION_PATH} is a draft — complete it with the \`constitution\` phase before the first SDD feature.`);
+      say(constitutionPendingLine(CONSTITUTION_PATH));
     }
+    // F10 — the READY line is for agents; a person also needs to know what to do now.
+    try {
+      const targetLabels = plan.policy.targets.map((id) => TARGETS.find((t) => t.id === id)?.label || id);
+      for (const line of nextStepLines({ cwd: process.cwd(), plan, targetLabels, version: (() => { try { return readManifest(process.cwd())?.catalogVersion; } catch { return null; } })() })) say(line);
+    } catch { /* advice only: never turns a finished install into a failure */ }
     return;
   }
   say(`RSC_ONBOARDING_INCOMPLETE ${planId}`);
@@ -366,6 +379,7 @@ function emitHarnessReadiness(plan, planId) {
 // la numeración del instalador con un paso inventado e indistinguible del real.
 const ONE_LINE_LIMIT = 120;
 const FLOOR_LINES_LIMIT = 12;
+const oneLine = (value, max) => String(value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 function safeLines(values) {
   return (Array.isArray(values) ? values : []).slice(0, FLOOR_LINES_LIMIT).map((value) => String(value)
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
@@ -515,14 +529,12 @@ async function manualSelect() {
   return [...chosen];
 }
 
-// Ask which assistants to install into. The detected one is pre-labelled but
-// nothing is auto-applied — the user always confirms the set (one or many).
+// Ask which assistants to install into. The detected one starts ticked (F06, E2E 2026-12-19: it was
+// labelled but unticked, and Enter silently installing it was a guess the person could not see) —
+// the user still confirms the set, and can untick it.
 async function selectAgents() {
   const detected = detectTarget();
-  const items = TARGETS.map((t) => ({
-    id: t.id,
-    label: `${t.label}  (${t.hint})${t.id === detected ? '   ⟵ detected here' : ''}`,
-  }));
+  const items = agentChoices(TARGETS, detected);
   const chosen = await pickFrom('Which assistants do you want to install for? (space to toggle, a = all)', items);
   if (chosen === null) return null;          // esc → back to the main menu
   return chosen.length ? chosen : [detected];
@@ -604,7 +616,7 @@ function printAgentHandoff() {
     // RSC_ONBOARDING_READY, so an agent arriving through install/sync tells the user before an SDD feature.
     let draft = false;
     try { draft = constitutionIsDraft(process.cwd()); } catch { /* unreadable is not a draft */ }
-    if (draft) say(`     Tell them too: ${CONSTITUTION_PATH} is a draft — complete it with the \`constitution\` phase before the first SDD feature.`);
+    if (draft) say(`     Tell them too: ${CONSTITUTION_PATH} is a draft — the project's non-negotiable rules that ASDD checks specs against; optional for everyday FTD changes, complete it with the \`constitution\` phase before the first SDD feature.`);
     say('     Do NOT auto-start a task — wait for the user.');
   } else {
     // El otro emisor. Decía «ready» desde el wizard y desde `install` sin mirar el suelo, así que
@@ -624,6 +636,9 @@ const READINESS_LABEL = { ready: 'ready', pending: 'pending', incomplete: 'incom
 function printDoctorHeadline(report) {
   const o = report.onboarding || {};
   say(`Harness health: ${report.healthy ? 'healthy' : 'unhealthy'}`);
+  let catalogVersion;
+  try { catalogVersion = readManifest()?.catalogVersion; } catch { /* no pin: the command stays unversioned */ }
+  for (const c of report.healthy ? [] : doctorCauses(report, { catalogVersion })) say(`  - ${oneLine(c.summary, 160)} → run \`${oneLine(c.fix, 120)}\``);
   say(`Onboarding readiness: ${READINESS_LABEL[o.status] || 'unknown'}`);
   if (o.missing?.length) say(`Missing: ${safeLines(o.missing).join(', ')}`);
   if (o.pending?.length) say(`Pending: ${safeLines(o.pending).map((p) => (p === CONSTITUTION_PATH ? `${p} (draft)` : p)).join(', ')}`);
@@ -644,7 +659,9 @@ function printContextBudget(b) {
     say(`  Per session start : ${kb(b.sessionStartBytes)}   (always-on body, per wired scope; one-time and conditional banners not counted)`);
     say(`  Per user turn     : ${kb(b.perTurnBytes)}`);
   }
-  say(`  Skill descriptions: ${kb(b.descriptionsBytes)}   (${b.installedSkills} installed, always in context)`);
+  const count = b.presentSkills === undefined || b.presentSkills === b.installedSkills
+    ? `${b.installedSkills}` : `${b.presentSkills} of ${b.installedSkills}`;
+  say(`  Skill descriptions: ${kb(b.descriptionsBytes)}   (${count} installed, always in context)`);
   if (b.topContributors.bodies.length) {
     const top = b.topContributors.bodies.map((t) => `${t.id} ${kb(t.bytes)}`).join(' · ');
     say(`  Heaviest bodies   : ${top}`);
@@ -916,9 +933,16 @@ async function main() {
       // #277 — an automation on top of rsc reads the exit code, not the prose.
       if (!report.healthy) process.exitCode = 1;
       if (argv.includes('--json')) return void say(JSON.stringify(report, null, 2));
+      // F16/F31 (E2E 2026-12-19): the health line, then one line per cause with its fix — the raw
+      // report is for programs and is printed only with --json.
       printDoctorHeadline(report);
       printContextBudget(report.contextBudget);
-      return void say(JSON.stringify({ ...report, contextBudget: undefined }, null, 2));
+      const notes = doctorNotes(report);
+      if (notes.length) {
+        say('Also worth doing (none of these makes the harness unhealthy):');
+        for (const n of notes) say(`  - ${oneLine(n, 400)}`);
+      }
+      return void say('Full report for scripts and bug reports: npx @ericrisco/rsc doctor --json');
     }
     case 'emoji': {
       // «sin emoji» / «con emoji»: a PROJECT decision, like `main`. The marker is the decision; syncing
@@ -1028,10 +1052,13 @@ async function main() {
         return;
       }
       if (sub === 'status') {
-        const { knowledgeStatus } = await import('../targets/knowledge-sync.mjs');
-        return void say(JSON.stringify(knowledgeStatus(root), null, 2));
+        const { checkRemote, knowledgeStatus, knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+        // F43 — one line for a person; the object for programs, with --json. Both ask the remote
+        // first (a few seconds at most), so "nothing waiting" is never a guess.
+        if (!argv.includes('--json')) return void say(knowledgeSummary(root));
+        return void say(JSON.stringify(knowledgeStatus(root, { remote: checkRemote(root) }), null, 2));
       }
-      say('Use: npx @ericrisco/rsc knowledge-sync on|off|status');
+      say('Use: npx @ericrisco/rsc knowledge-sync on|off|status [--json]');
       process.exitCode = 2;
       return;
     }
@@ -1334,6 +1361,35 @@ async function main() {
       process.exitCode = r.status ?? 1;
       return;
     }
+    case 'commit-harness': {
+      // R2-N01: one short command instead of a 330-character `git add … && git commit` line. Commits
+      // exactly `commitSet` (install-reference.js) and nothing else: what the person staged stays
+      // staged, and a file of the install the person changed is named and left out.
+      // Review round 3: strict allow-by-verification, refused once the harness is in HEAD.
+      const { commitSet, staysOutLine, COMMIT_SET_REFUSAL } = await import('./lib/install-reference.js');
+      const { spawnSync } = await import('node:child_process');
+      const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: process.cwd(), encoding: 'utf8' });
+      if (top.status !== 0) { say(COMMIT_SET_REFUSAL['not-a-repo']); process.exitCode = 1; return; }
+      const root = top.stdout.trim();
+      const set = await commitSet(root);
+      if (!set.ok) {
+        if (argv.includes('--json')) say(JSON.stringify(set, null, 2));
+        else say(`${COMMIT_SET_REFUSAL[set.reason] || set.reason}${set.detail ? ` (${set.detail})` : ''}`);
+        process.exitCode = 1;
+        return;
+      }
+      const command = set.files.length ? harnessCommitCommand(set.files, { emoji: !emojiOff(root) }) : null;
+      if (argv.includes('--json')) return void say(JSON.stringify({ ...set, command }, null, 2));
+      for (const f of set.excluded) say(staysOutLine(f));
+      if (!set.files.length) { say('Nothing to commit: no changed file is verified as what rsc installed.'); process.exitCode = 1; return; }
+      if (argv.includes('--show-command')) return void say(command);
+      const message = `${emojiOff(root) ? '' : '🔧 '}chore: add the rsc harness`;
+      const add = spawnSync('git', ['add', '--', ...set.files], { cwd: root, encoding: 'utf8' });
+      const commit = add.status === 0 && spawnSync('git', ['commit', '-q', '-m', message, '--', ...set.files], { cwd: root, encoding: 'utf8' });
+      if (!commit || commit.status !== 0) { say(`git refused the commit: ${((commit || add).stderr || '').trim()}`); process.exitCode = 1; return; }
+      say(`Committed ${set.files.length} harness file(s): ${message}`);
+      return;
+    }
     case 'risk': {
       // How much review and whose approval a change needs, by WHAT it touches (ASDD, P1/P7). The
       // agent never picks its own tier: this does, from the sello's path table, sello on or off.
@@ -1365,7 +1421,31 @@ async function main() {
       }
       // Given paths are read whole (a forecast or a single file); a diff contributes its added lines.
       const texts = S.changeText(root, from, paths);
-      const r = { ...K.assess(paths, cfg, texts, S.changeDetails(root, from, paths)), policySource: policy.source, ...(against ? { base: against } : {}) };
+      const details = S.changeDetails(root, from, paths);
+      const r = { ...K.assess(paths, cfg, texts, details), policySource: policy.source, ...(against ? { base: against } : {}) };
+      // F12 — files of an install whose .rsc.json is not committed yet, and only those byte-for-byte
+      // what this package installs (never a list read from the editable .rsc.json): named, with their weight.
+      if (r.tier >= 2 && paths.includes('.rsc.json')) {
+        const { verifiedInstallFiles } = await import('./lib/install-reference.js');
+        const { files: fresh, commitFiles, excluded } = await verifiedInstallFiles(root, paths);
+        if (fresh.length) {
+          const rest = paths.filter((p) => !fresh.includes(p));
+          const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([p]) => rest.includes(p)));
+          const tierWithout = rest.length ? K.assess(rest, cfg, pick(texts), pick(details)).tier : 0;
+          // What the harness commit takes is `commitSet` (install-reference.js): only files verified as
+          // what rsc installs. Anything else the install owns and the person changed is named, with
+          // the tier it will get, and stays out (review rounds 2 and 3).
+          let version = null;
+          try { version = readManifest(root)?.catalogVersion; } catch { /* unpinned */ }
+          r.uncommittedHarness = {
+            paths: fresh, tierWithout, onlyCause: tierWithout < 2,
+            command: commitHarnessCommand(version),
+            gitCommand: harnessCommitCommand(commitFiles, { emoji: !emojiOff(root) }),
+            excluded: excluded.map((e) => e.file),
+            excludedTiers: excluded,
+          };
+        }
+      }
       say(argv.includes('--json') ? JSON.stringify(r, null, 2) : K.render(r));
       return;
     }

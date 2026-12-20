@@ -55,14 +55,15 @@ test('always-on body: keeps the jobs only it can do', () => {
   assert.match(body, /consult/, 'the caveat that the lexical ranker is not the decider');
   assert.match(body, /user-profile\.md/, 'the first-contact onboarding gate');
   assert.match(body, /\.rsc\/\.no-harness/, 'the opt-out that makes onboarding inert');
-  assert.match(body, /bloque-brújula/, 'the orientation close');
+  assert.match(body, /\*\*brújula\*\*, orient's closing block/, 'the orientation close');
 });
 
 test('always-on body: sends a project fact to the wiki, not to the assistant memory', () => {
   // A student said «recuerda X» and could not find it: Claude Code wrote it under
   // ~/.claude/projects/, outside the folder, where no teammate who clones ever sees it.
   // This body is the only text present on every turn, so the routing lives here.
-  assert.match(body, /«Recuerda esto»/, 'names the request');
+  assert.match(body, /## 5\. "Remember this"/, 'names the request');
+  assert.match(body, /«recuerda esto», in any language/, 'in whatever language the person says it');
   assert.match(body, /`02-DOCS\/wiki\/`/, 'sends the fact to the wiki');
   assert.match(body, /say the path/i, 'and tells the person where it went');
   assert.match(body, /how this person likes you to work/i, 'keeps native memory for preferences only');

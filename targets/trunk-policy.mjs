@@ -16,7 +16,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const UNLOCK = '.no-trunk-guard';
-/** «ramas y PR», chosen at install or with `rsc main lock`: closed whatever the signals say. */
+/** "Branches and PRs", chosen at install or with `rsc main lock`: closed whatever the signals say. */
 export const LOCK = '.no-trunk-open';
 
 const CI = ['.github/workflows', '.gitlab-ci.yml', '.circleci', 'azure-pipelines.yml', 'Jenkinsfile',
@@ -44,9 +44,9 @@ export function trunkSignals(root) {
   const ci = CI.find((rel) => present(root, rel));
   if (ci) out.push(`CI (${ci})`);
   const deploy = DEPLOY.find((rel) => present(root, rel));
-  if (deploy) out.push(`despliegue (${deploy})`);
+  if (deploy) out.push(`deployment (${deploy})`);
   const authors = new Set((git(root, ['log', `-${TEAM_COMMITS}`, '--format=%ae']) || '').split('\n').filter(Boolean));
-  if (authors.size >= 2) out.push(`equipo (${authors.size} personas en los últimos ${TEAM_COMMITS} commits)`);
+  if (authors.size >= 2) out.push(`team (${authors.size} people in the last ${TEAM_COMMITS} commits)`);
   return out;
 }
 
@@ -64,12 +64,32 @@ export function defaultBranchName(root) {
 /** `{ closed, reason, signals }` — reason: 'unlocked' | 'locked' | 'simple' | 'signals'. */
 export function trunkPolicy(root) {
   if (existsSync(join(root, '.rsc', UNLOCK))) return { closed: false, reason: 'unlocked', signals: [] };
-  if (existsSync(join(root, '.rsc', LOCK))) return { closed: true, reason: 'locked', signals: ['ramas y PR, decidido para este proyecto'] };
+  if (existsSync(join(root, '.rsc', LOCK))) return { closed: true, reason: 'locked', signals: ['branches and PRs, decided for this project'] };
   const signals = trunkSignals(root);
   return signals.length ? { closed: true, reason: 'signals', signals } : { closed: false, reason: 'simple', signals };
 }
 
 export const trunkClosed = (root) => trunkPolicy(root).closed;
+
+/**
+ * The language for the notes rsc prints to a person: 'es' or 'en'. The profile's `language:`
+ * frontmatter field when there is one, then the locale the assistant runs under, and English when
+ * neither says. `RSC_LANG=es|en` overrides all three. One language per message: the team banner, the
+ * rescue and relocation notes and the knowledge-sync notes all ask here, so they never mix (E2E
+ * 2026-12-19, N05/N07).
+ */
+export function messageLanguage(root, env = process.env) {
+  const forced = String(env.RSC_LANG || '').toLowerCase();
+  if (forced === 'es' || forced === 'en') return forced;
+  try {
+    const profile = readFileSync(join(root, '02-DOCS', 'wiki', 'harness', 'user-profile.md'), 'utf8');
+    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(profile)?.[1] || '';
+    const declared = /^(?:language|lang|idioma)\s*:\s*["']?([^"'\r\n]+)/mi.exec(front)?.[1]?.trim().toLowerCase();
+    if (declared) return /^(es|spa|español|espanol|castellano|spanish)\b/.test(declared) ? 'es' : 'en';
+  } catch { /* no profile: fall through to the locale */ }
+  const locale = String(env.LC_ALL || env.LC_MESSAGES || env.LANG || '').toLowerCase();
+  return /^es([_.-]|$)/.test(locale) ? 'es' : 'en';
+}
 
 function projectSettings(root) {
   try { return JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8')) || {}; }

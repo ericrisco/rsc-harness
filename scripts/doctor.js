@@ -382,6 +382,56 @@ export function doctor({ target, home, cwd }) {
   return report;
 }
 
+// The command inside an `action` sentence, so a cause line can end in exactly what to run.
+const commandIn = (action) => {
+  const m = /`((?:npx @ericrisco\/rsc(?:@[\w.-]+)?|rsc) [^`]+)`/.exec(String(action || ''));
+  if (!m) return null;
+  return m[1].startsWith('rsc ') ? `npx @ericrisco/${m[1]}` : m[1];
+};
+
+/**
+ * Why `healthy` is false, one line per cause, each with the command that fixes it. The same checks
+ * as `healthy` itself, so a cause can never be missing from this list or present without the flag.
+ * E2E 2026-12-19 (F16/F31): doctor said «unhealthy» and then printed ~120 lines of JSON; a person
+ * who had deleted one skill could not find «ftd is missing → run this» in it.
+ */
+export function doctorCauses(report, { catalogVersion } = {}) {
+  const causes = [];
+  // N06 (re-test 2026-12-20): an unversioned `npx @ericrisco/rsc sync` runs whatever npm has today,
+  // which is drift for a project pinned to another release. Pinned to the project's catalogVersion,
+  // as the suggest skill already says; an explicit `@latest` (a fix that needs a newer rsc) stays.
+  const pin = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(String(catalogVersion || '')) ? `@${catalogVersion}` : '';
+  const push = (c) => causes.push({ ...c, fix: c.fix.replace(/^npx @ericrisco\/rsc /, `npx @ericrisco/rsc${pin} `) });
+  if (!report.hookWired) {
+    push({ summary: 'the hooks are not wired, or a hook script they name is missing', fix: 'npx @ericrisco/rsc repair' });
+  }
+  const bySkill = new Map();
+  for (const m of report.missing || []) bySkill.set(m.id, m);
+  for (const [id, m] of bySkill) push({ summary: `skill ${id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.missingAgents || []) push({ summary: `agent ${m.id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.missingCommands || []) push({ summary: `command ${m.id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.opencodePluginsOutdated || []) push({ summary: `OpenCode cannot load ${m.path}`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.invalidAgentTools || []) push({ summary: `agent ${m.id || m.name || m.path} lists tools Claude Code does not know`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  return causes;
+}
+
+/** Things worth doing that never make the harness unhealthy, each with its command when it has one. */
+export function doctorNotes(report) {
+  const notes = [];
+  for (const key of ['worktreeCleanup', 'worktreeHygiene', 'asddGate']) {
+    if (report[key]?.action) notes.push(report[key].action);
+  }
+  // `optOutActions` holds either an rsc command or «Create <file>»: each said as what it is.
+  for (const [name, action] of Object.entries(report.optOutActions || {})) {
+    const file = /^Create (\S+)$/.exec(action)?.[1];
+    const how = file ? `create the file \`${file}\`` : /^rsc /.test(action) ? `run \`npx @ericrisco/${action}\`` : action;
+    notes.push(`The team turned off ${name} in .rsc.json and it is still on here: ${how}.`);
+  }
+  for (const k of report.agentsEditedByYou || []) notes.push(`Agent ${k.name} keeps your edits: ${k.action}`);
+  for (const o of report.commandOrphans || []) notes.push(`Command ${o.id} has nothing behind it: ${o.action}`);
+  return notes;
+}
+
 /** rsc's OpenCode plugins that OpenCode 2.x cannot load (no default export with id + setup). */
 export function opencodePluginsOutdated(root) {
   const dir = join(root, '.opencode', 'plugins');
@@ -687,6 +737,13 @@ export function contextBudget({ target, home = homedir(), cwd = process.cwd() } 
     perTurnBytes: wired.reduce((s, k) => s + k.perTurnBytes, 0),
     descriptionsBytes,
     installedSkills: installed.length,
+    // R3-N02: what the state file lists is what is expected; what has a SKILL.md on disk is what is
+    // installed. «35 installed» with one deleted read as healthy.
+    // The assistant-facing copies (`files`, e.g. .claude/skills/<id>) count, not the shared base.
+    presentSkills: installed.filter((id) => {
+      const files = state.skills[id]?.files?.length ? state.skills[id].files : [paths.skillDir(id)];
+      return files.every((f) => existsSync(join(f, 'SKILL.md')));
+    }).length,
     topContributors: {
       bodies: [...perSkill].sort(byBytes).slice(0, 5).map(({ id, bytes }) => ({ id, bytes })),
       descriptions: [...perSkill]

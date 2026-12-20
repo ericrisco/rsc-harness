@@ -76,9 +76,9 @@ test('knowledge sync accepts a case alias of the repository root and updates its
   }
   const output = execFileSync(process.execPath, [join(alias, '.rsc', 'knowledge-sync.mjs'), 'hook', 'claude', 'request'], {
     cwd: alias, input: JSON.stringify({ cwd: alias }), encoding: 'utf8',
-    env: { ...process.env, RSC_KNOWLEDGE_SYNC_FOREGROUND: '1' },
+    env: { ...process.env, RSC_KNOWLEDGE_SYNC_FOREGROUND: '1', RSC_LANG: 'en' },
   });
-  assert.match(JSON.parse(output).systemMessage, /sincronización del conocimiento está activa/);
+  assert.match(JSON.parse(output).systemMessage, /Knowledge sync is on/);
   const state = JSON.parse(readFileSync(join(root, '.rsc', 'knowledge-sync.json'), 'utf8'));
   assert.equal(state.announced, true);
   assert.ok(state.lastFetch > 0);

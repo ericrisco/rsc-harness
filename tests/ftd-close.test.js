@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { FTD_CLOSE_OPT_OUT, closeDoc, closeLanded, onRequest, onTurn, work } from '../targets/knowledge-sync.mjs';
 import { installMergeHook } from '../targets/worktree-reaper.mjs';
 
+// The notes asserted (or ruled out) below are the Spanish wording; pin it so «doesNotMatch» stays meaningful.
+process.env.RSC_LANG = 'es';
+
 process.env.RSC_KNOWLEDGE_SYNC_FOREGROUND = '1';
 
 // Field test 3.0.8: a feature document written on a feature branch kept saying «pendiente: abrir PR»

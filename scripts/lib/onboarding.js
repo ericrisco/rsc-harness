@@ -27,6 +27,9 @@ const ignored = new Set([
   '.windsurf', '.clinerules', '.roo', '.continue', '.junie', '.kiro', '.aider',
 ]);
 const manifests = new Set(['package.json', 'pyproject.toml', 'go.mod', 'Cargo.toml', 'pubspec.yaml', 'requirements.txt', 'composer.json']);
+// Browser frameworks: a package.json with one of these is a front end, not a plain Node program.
+const FRONTEND_DEPS = ['next', 'react', 'vue', 'nuxt', 'svelte', '@sveltejs/kit', 'astro', '@angular/core', 'solid-js', 'react-native', 'expo'];
+const uiExt = new Set(['.tsx', '.jsx', '.vue', '.svelte', '.astro', '.html', '.css', '.scss']);
 const sourceExt = new Set(['.js', '.jsx', '.ts', '.tsx', '.py', '.go', '.rs', '.dart', '.java', '.kt', '.swift', '.php', '.rb']);
 
 const clean = (value) => String(value ?? '').trim();
@@ -85,6 +88,12 @@ export function scanProject(root = process.cwd()) {
   const absolute = realpathSync(resolve(root));
   const signals = [];
   const stacks = new Set();
+  // Which file made each stack: the plan says WHY a stack skill is there (E2E 2026-12-19, F07).
+  const stackEvidence = {};
+  const addStack = (stack, rel) => { stacks.add(stack); if (!stackEvidence[stack]) stackEvidence[stack] = rel; };
+  // Files that are a user interface. `design` and `ux` ship in every harness; the plan says whether
+  // there is anything here for them to work on, instead of one generic sentence for every skill.
+  const uiFiles = [];
   const complexitySignals = new Set();
   let markdownCount = 0;
   let sourceFileCount = 0;
@@ -141,6 +150,9 @@ export function scanProject(root = process.cwd()) {
       if (isSignal && manifests.has(entry.name)) signals.push(`manifest:${entry.name}`);
       else if (isSignal) markdownCount++;
       if (sourceExt.has(extension(entry.name))) sourceFileCount++;
+      if (uiExt.has(extension(entry.name)) && uiFiles.length < 3) uiFiles.push(rel);
+      // tsconfig.json is the stronger evidence, so it names the reason even when package.json came first.
+      if (entry.name === 'tsconfig.json') { stacks.add('typescript'); if (!stackEvidence.typescript || stackEvidence.typescript.endsWith('package.json')) stackEvidence.typescript = rel; }
       const lowerRel = rel.toLowerCase();
       if (/(^|[/_.-])(auth|login|oauth|session)([/_.-]|$)/.test(lowerRel)) complexitySignals.add('authentication');
       if (/(^|[/_.-])(payment|billing|checkout)([/_.-]|$)/.test(lowerRel)) complexitySignals.add('payments');
@@ -150,8 +162,14 @@ export function scanProject(root = process.cwd()) {
         try {
           const pkg = JSON.parse(readFileSync(path, 'utf8'));
           const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
-          for (const [name, stack] of [['next', 'nextjs'], ['react', 'react'], ['vue', 'vue'], ['svelte', 'svelte']]) if (deps[name]) stacks.add(stack);
+          for (const [name, stack] of [['next', 'nextjs'], ['react', 'react'], ['vue', 'vue'], ['svelte', 'svelte']]) if (deps[name]) addStack(stack, rel);
           stacks.add('node');
+          if (deps.typescript) addStack('typescript', rel);
+          if (deps['@nestjs/core']) addStack('nestjs', rel);
+          // A package.json with no browser framework is a Node program: the `nodejs` skill is the one
+          // `rsc consult` proposes for it, and the onboarding used to stay silent (F07, F30).
+          else if (!FRONTEND_DEPS.some((dep) => deps[dep])) addStack('nodejs', rel);
+          if (FRONTEND_DEPS.some((dep) => deps[dep]) && uiFiles.length < 3) uiFiles.push(`${rel} (${FRONTEND_DEPS.filter((dep) => deps[dep]).join(', ')})`);
           const names = Object.keys(deps).join(' ').toLowerCase();
           if (/(passport|auth0|clerk|next-auth|better-auth)/.test(names)) complexitySignals.add('authentication');
           if (/(stripe|paypal|adyen|braintree)/.test(names)) complexitySignals.add('payments');
@@ -159,18 +177,18 @@ export function scanProject(root = process.cwd()) {
           if (/(webhook|octokit|twilio|sendgrid|slack)/.test(names)) complexitySignals.add('external-integrations');
         } catch { stacks.add('node'); }
       }
-      if (entry.name === 'pyproject.toml' || entry.name === 'requirements.txt') stacks.add('python');
+      if (entry.name === 'pyproject.toml' || entry.name === 'requirements.txt') addStack('python', rel);
       if (entry.name === 'composer.json') {
-        stacks.add('php');
+        addStack('php', rel);
         try {
           const composer = JSON.parse(readFileSync(path, 'utf8'));
           const deps = { ...(composer.require || {}), ...(composer['require-dev'] || {}) };
-          if (deps['laravel/framework']) stacks.add('laravel');
+          if (deps['laravel/framework']) addStack('laravel', rel);
         } catch { /* an unreadable composer.json is still PHP */ }
       }
-      if (entry.name === 'go.mod') stacks.add('go');
-      if (entry.name === 'Cargo.toml') stacks.add('rust');
-      if (entry.name === 'pubspec.yaml') stacks.add('flutter');
+      if (entry.name === 'go.mod') addStack('go', rel);
+      if (entry.name === 'Cargo.toml') addStack('rust', rel);
+      if (entry.name === 'pubspec.yaml') { addStack('flutter', rel); if (uiFiles.length < 3) uiFiles.push(rel); }
     }
   };
   visit(absolute);
@@ -191,9 +209,84 @@ export function scanProject(root = process.cwd()) {
     complexitySignals: [...complexitySignals].sort(),
     sourceFileCount,
     parentHarness,
+    stackEvidence: Object.fromEntries(Object.keys(stackEvidence).sort().map((k) => [k, stackEvidence[k]])),
+    uiFiles,
   };
   Object.defineProperty(evidence, 'root', { value: absolute, enumerable: false });
   return evidence;
+}
+
+// Why each skill of the harness is in the plan, in a few words a newcomer can check against their own
+// project. The plan used to give every skill the same sentence («Included in the development workflow
+// for small software»), so a person reading it to decide learned nothing (E2E 2026-12-19, F07). A
+// skill joins the harness → it gets a line here; `tests/newcomer-onboarding.test.js` fails until it does.
+export const SKILL_PURPOSE = Object.freeze({
+  orient: 'How the assistant talks to you: short answers, analogies if you asked for them.',
+  suggest: 'Notices when a request needs a skill that is not installed, and offers it.',
+  ftd: 'The everyday lane: one short feature document per change in 02-DOCS/wiki/ftd/.',
+  unslop: 'Rewrites text other people will read (README, PR text, messages) so it sounds human.',
+  'connect-tool': 'Connects an outside tool (an API, a database, a SaaS) when you name one.',
+  design: 'How web pages and app screens look.',
+  ux: 'Whether people can use a screen or flow: every state, forms, navigation.',
+  tidy: 'Leaves every repo on its default branch, pushed and pulled, when you ask.',
+  'security-audit': 'Answers «is this secure?»: code, secrets, dependencies, platforms.',
+  harness: 'Keeps 01-TOOLS/ and 02-DOCS/ in order when you file or document something.',
+  init: 'Re-runs this setup conversation if you want to change your answers.',
+  debug: 'Something broken or a failing test: reproduce the cause first, then fix it.',
+  worktrees: 'Gives a task its own git worktree when another session uses this folder.',
+  parallel: 'Splits independent tasks across subagents when you ask for several at once.',
+  'simplify-code': 'Makes working code easier to read without changing what it does.',
+  'source-grounded-development': 'Checks library and framework APIs against their current docs before using them.',
+  'idea-refinement': 'Pressure-tests a rough idea before it becomes a spec.',
+  'decision-challenge': 'Challenges a risky plan or migration before you commit to it.',
+  'automation-strategy': 'Decides whether a repeated process is worth automating.',
+  'fable-operator': 'Careful, checked reasoning for analysis, diagnosis or advice you will act on.',
+  deprecation: 'Retires an API or feature without breaking whoever uses it.',
+  asdd: 'The full feature lane: spec, plan, tasks, build, review, ship.',
+  constitution: 'Writes the project\'s non-negotiable rules that ASDD specs are checked against.',
+  'sdd-init': 'Calibrates the ASDD chain to this repo: test and build commands.',
+  specify: 'Turns a fuzzy feature into an approved what/why spec.',
+  clarify: 'Asks the few questions that change what a spec builds.',
+  plan: 'Turns an approved spec into a technical plan.',
+  tasks: 'Slices a plan into ordered, checkable tasks.',
+  analyze: 'Cross-checks spec, plan and tasks before any code.',
+  implement: 'Builds the tasks test-first, with review scaled by `rsc risk`.',
+  verify: 'The evidence gate before calling work done: tests, build, criteria.',
+  review: 'Adversarial review of a diff against its spec.',
+  ship: 'Lands a verified branch: checks, explainer, merge.',
+});
+// The ASDD chain: installed everywhere so the full lane is one request away; practised from `growing` up.
+const CHAIN = new Set(['asdd', 'constitution', 'sdd-init', 'specify', 'clarify', 'plan', 'tasks', 'analyze', 'implement', 'verify', 'review', 'ship']);
+const STACK_LABEL = { typescript: 'TypeScript', nodejs: 'Node.js', nestjs: 'NestJS', nextjs: 'Next.js', react: 'React', python: 'Python', go: 'Go', rust: 'Rust', php: 'PHP', laravel: 'Laravel', flutter: 'Flutter', svelte: 'Svelte' };
+
+// Paths come from the scanned tree, a clone may be hostile: a newline in a file name must never
+// start a line of its own (an "AGENT:" instruction) in the plan an agent reads. Same rule as oneLine.
+const safePath = (p) => String(p).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+
+function skillReason(id, { detected, evidence, isSoftware, practisesSdd, scope, projectKind, catalog }) {
+  const purpose = SKILL_PURPOSE[id]
+    || (() => {
+      const d = String(catalog.skills.find((x) => x.id === id)?.description || '').split(/ — |\. /)[0].replace(/^Use (when|for) /i, 'For ');
+      return d.length > 110 ? `${d.slice(0, 107).replace(/\s+\S*$/, '')}…` : d;
+    })();
+  if (detected) {
+    const from = evidence.stackEvidence?.[id] && safePath(evidence.stackEvidence[id]);
+    const label = STACK_LABEL[id] || id;
+    return `Detected ${label}${from ? ` (${from})` : ''} in this project: the ${label} stack skill.`;
+  }
+  if (id === 'design' || id === 'ux') {
+    if (!Array.isArray(evidence.uiFiles)) return `In every harness. ${purpose}`;
+    return evidence.uiFiles.length
+      ? `UI found here (${evidence.uiFiles.slice(0, 5).map(safePath).join(', ')}). ${purpose}`
+      : `In every harness; no UI files found here, so it stays idle (only its description is loaded). ${purpose}`;
+  }
+  if (CHAIN.has(id)) {
+    if (practisesSdd) return `ASDD chain, used for features at ${scope || 'this'} scope. ${purpose}`;
+    return isSoftware
+      ? `ASDD chain, installed but idle at small scope: everyday changes go through FTD. ${purpose}`
+      : `ASDD chain, installed but idle: this is a ${projectKind} project. ${purpose}`;
+  }
+  return purpose;
 }
 
 function selected(id, kind, reason, provenance = 'declared-intent') {
@@ -282,13 +375,14 @@ export function buildOnboardingPlan(record, evidence) {
   // `sdd` is installed everywhere now, but its DECISION is about practice, not presence — so where
   // the chain is not practised the explicit `deferred` entry below must be the only one, or the
   // generic "installed → selected" mapping would shadow it and `reassess` would see nothing to watch.
+  const reasonContext = {
+    evidence, isSoftware, practisesSdd, scope: normalized.softwareScope, projectKind: normalized.projectKind, catalog,
+  };
   const decisions = skills.filter((id) => practisesSdd || id !== 'asdd').map((id) => detectedSkills.includes(id)
-    ? selected(id, 'skill', `Detected ${id} evidence inside the selected project root.`, 'workspace-evidence')
-    : selected(id, 'skill', needsSdd
-      ? (id === 'asdd' && complexitySignals.length
-        ? `Included because the accepted work has ${complexitySignals.join(', ')} complexity.`
-        : `Included in the development workflow for ${normalized.softwareScope} software.`)
-      : `Included in the lightweight foundation for this ${normalized.projectKind} project.`));
+    ? selected(id, 'skill', skillReason(id, { ...reasonContext, detected: true }), 'workspace-evidence')
+    : selected(id, 'skill', needsSdd && id === 'asdd' && complexitySignals.length
+      ? `Selected because the accepted work has ${complexitySignals.join(', ')} complexity. ${SKILL_PURPOSE.asdd}`
+      : skillReason(id, { ...reasonContext, detected: false })));
   const sddTriggers = ['multiple related features', 'authentication or persistence', 'external integrations', 'cross-cutting changes'];
   const softwareTriggers = [
     { type: 'source-growth', atLeast: 5 },
@@ -305,21 +399,36 @@ export function buildOnboardingPlan(record, evidence) {
   const whyDeferred = isSoftware
     ? 'the software scope is small, so specification overhead is not justified yet.'
     : 'SDD applies to substantial software work, which is not the declared project purpose.';
+  // F08 (E2E 2026-12-19): «asdd» under Managed paths and «Deferred: workflow/asdd» read as a
+  // contradiction even with the old wording. Say it as the person meets it: installed, not the default.
   const sddReason = skills.includes('asdd')
-    ? `The asdd skill is installed, so the chain is one request away; the practice is deferred: ${whyDeferred}`
+    ? `The asdd skill is installed (see Managed paths); the practice is not the default lane yet: ${whyDeferred} Everyday changes go through FTD; ask for ASDD on any feature.`
     : whyDeferred.charAt(0).toUpperCase() + whyDeferred.slice(1);
   if (!practisesSdd) decisions.push(deferred('asdd', 'workflow', sddReason, sddTriggers, softwareTriggers));
   if (baseAgents) {
     for (const id of agents) decisions.push(selected(id, 'agent', 'The accepted substantial software workflow requires this implementation or review role.'));
   } else {
-    decisions.push(deferred('base-agents', 'agent', 'No substantial software implementation is planned.', ['substantial software implementation is introduced'], softwareTriggers));
+    decisions.push(deferred('base-agents', 'agent', isSoftware
+      ? `Implementation and review subagents start at growing scope; this plan is ${normalized.softwareScope}.`
+      : 'No substantial software implementation is planned.', ['substantial software implementation is introduced'], softwareTriggers));
   }
   decisions.push(hooks
     ? selected('code-hooks', 'hook', 'The accepted software workflow needs its deterministic code gates.')
-    : deferred('code-hooks', 'hook', 'Code-only gates would add unrelated behavior to this project.', ['a substantial software workflow is accepted'], softwareTriggers));
+    : deferred('code-hooks', 'hook', isSoftware
+      ? `Code gates (spec, branch and ship checks) start at growing scope; this plan is ${normalized.softwareScope}.`
+      : 'Code-only gates would add unrelated behavior to this project.', ['a substantial software workflow is accepted'], softwareTriggers));
+  // F08: the old reason said «no selected target» while Claude Code WAS selected. The guard needs both
+  // halves — Claude Code and the governed code workflow — so the reason names the half that is missing.
+  const claudeSelected = normalized.targets.includes('claude');
   decisions.push(gitmojiGuard
     ? selected('gitmoji-guard', 'guard', 'Claude Code supports the commit guard and the accepted code policy includes it.')
-    : deferred('gitmoji-guard', 'guard', 'No selected target and project policy justify this Claude-only commit guard.', ['Claude Code is selected and a governed software workflow adopts the convention'], [{ type: 'software-trigger-and-claude' }]));
+    : deferred('gitmoji-guard', 'guard', claudeSelected
+      ? (isSoftware
+        ? `Claude Code is selected, but this commit-message guard belongs to the governed code workflow, which starts at growing scope (this plan: ${normalized.softwareScope}).`
+        : 'Claude Code is selected, but this commit-message guard belongs to a governed software workflow, and this is not a software project.')
+      : 'This commit-message guard runs only in Claude Code, which is not among the selected assistants.',
+    [claudeSelected ? 'a governed software workflow (growing or complex scope) is accepted' : 'Claude Code is selected and a governed software workflow adopts the convention'],
+    [{ type: 'software-trigger-and-claude' }]));
   decisions.push(selected('memory', 'capability', 'Local bounded project memory supports continuity without an external account.'));
   decisions.push(selected('harness-documents', 'route', 'The accepted profile and plan are persisted under 02-DOCS/wiki/harness/.'));
   decisions.push(excluded('context7', 'integration', 'External MCP connections require a separate, provider-specific consent flow and are outside this local harness plan.'));
@@ -367,6 +476,8 @@ export function buildOnboardingPlan(record, evidence) {
       signals: [...evidence.signals], stacks: [...evidence.stacks],
       complexitySignals: [...(evidence.complexitySignals || [])],
       sourceFileCount: evidence.sourceFileCount, parentHarness: evidence.parentHarness,
+      ...(evidence.stackEvidence ? { stackEvidence: { ...evidence.stackEvidence } } : {}),
+      ...(Array.isArray(evidence.uiFiles) ? { uiFiles: [...evidence.uiFiles] } : {}),
     },
     decisions,
     policy,
