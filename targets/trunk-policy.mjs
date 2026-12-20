@@ -16,7 +16,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const UNLOCK = '.no-trunk-guard';
-/** «ramas y PR», chosen at install or with `rsc main lock`: closed whatever the signals say. */
+/** "Branches and PRs", chosen at install or with `rsc main lock`: closed whatever the signals say. */
 export const LOCK = '.no-trunk-open';
 
 const CI = ['.github/workflows', '.gitlab-ci.yml', '.circleci', 'azure-pipelines.yml', 'Jenkinsfile',
@@ -44,9 +44,9 @@ export function trunkSignals(root) {
   const ci = CI.find((rel) => present(root, rel));
   if (ci) out.push(`CI (${ci})`);
   const deploy = DEPLOY.find((rel) => present(root, rel));
-  if (deploy) out.push(`despliegue (${deploy})`);
+  if (deploy) out.push(`deployment (${deploy})`);
   const authors = new Set((git(root, ['log', `-${TEAM_COMMITS}`, '--format=%ae']) || '').split('\n').filter(Boolean));
-  if (authors.size >= 2) out.push(`equipo (${authors.size} personas en los últimos ${TEAM_COMMITS} commits)`);
+  if (authors.size >= 2) out.push(`team (${authors.size} people in the last ${TEAM_COMMITS} commits)`);
   return out;
 }
 
@@ -64,7 +64,7 @@ export function defaultBranchName(root) {
 /** `{ closed, reason, signals }` — reason: 'unlocked' | 'locked' | 'simple' | 'signals'. */
 export function trunkPolicy(root) {
   if (existsSync(join(root, '.rsc', UNLOCK))) return { closed: false, reason: 'unlocked', signals: [] };
-  if (existsSync(join(root, '.rsc', LOCK))) return { closed: true, reason: 'locked', signals: ['ramas y PR, decidido para este proyecto'] };
+  if (existsSync(join(root, '.rsc', LOCK))) return { closed: true, reason: 'locked', signals: ['branches and PRs, decided for this project'] };
   const signals = trunkSignals(root);
   return signals.length ? { closed: true, reason: 'signals', signals } : { closed: false, reason: 'simple', signals };
 }

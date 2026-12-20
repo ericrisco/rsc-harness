@@ -83,12 +83,12 @@ already recorded in `decisions.md`: the feature document becomes its spec input,
 
 ## Isolation
 
-Where the work runs follows the project's decision (asked at install: «main» or «ramas y PR»; rsc
+Where the work runs follows the project's decision (asked at install: "main" or "branches and PRs"; rsc
 says which on every turn) — never a branch opened on your own:
 
 - **Default branch open** (research, content, scripts, simple projects) → work straight on it. Do not
   ask about branches.
-- **Default branch closed for the agent** (long-lived code: «ramas y PR» chosen at install, CI, a
+- **Default branch closed for the agent** (long-lived code: "branches and PRs" chosen at install, CI, a
   deployment or several people) → before EACH change that writes code, ask in one line: «¿Lo hago en
   esta rama (`<current>`), en una nueva, o desbloqueo `<default branch>`?». Already on another branch
   is no exception: an unrelated change does not go into it without asking. A new branch is named by
@@ -129,6 +129,6 @@ contradicted decision) — never because the work turned out to be big.
 - `../verify/SKILL.md` — the evidence gate, when this lane's checks need the full battery.
 - `../debug/SKILL.md` — a failure to reproduce before fixing; comes back here afterwards.
 
-## Orientación (siempre)
+## Orientation (always)
 
-Habla con la voz de `orient`: frases cortas, una idea por frase, y cada respuesta se entiende sola. Registro técnico o con analogías según `technical_level` en `02-DOCS/wiki/harness/user-profile.md`. Cierra cada turno con el **bloque-brújula** (📍 dónde estás · ➡️ siguiente, terminando en pregunta; ✅ y 🧭 cuando hay algo hecho o decidido). **Nunca termines en seco.** Protocolo completo: skill `orient` → `skills/orient/references/orientation-contract.md`. (Defiere a `suggest` el "¿instalo la skill que falta?".)
+Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, ending in a question; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)

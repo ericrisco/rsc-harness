@@ -40,9 +40,9 @@ test('tsd01 · a simple project leaves the default branch open; CI, a deployment
   assert.equal(trunkPolicy(ci).closed, true);
   assert.match(trunkSignals(ci)[0], /CI/);
   const deploy = repo(); write(deploy, 'Dockerfile');
-  assert.match(trunkSignals(deploy).join(), /despliegue/);
+  assert.match(trunkSignals(deploy).join(), /deployment/);
   const team = repo({ authors: ['Eric', 'Ana'] });
-  assert.match(trunkSignals(team).join(), /equipo \(2 personas/);
+  assert.match(trunkSignals(team).join(), /team \(2 people/);
 });
 
 test('tsd02 · an empty .github/workflows is not CI, and «desbloquea main» opens a complex project', () => {
@@ -198,7 +198,7 @@ test('tsd23 · the model is told to use a worktree while another session is acti
   const r = repo();
   assert.equal(isolationContext({ project: r, here: r, sessionId: 'me', target: 'claude' }), '');
   session(r, 'other', 'codex');
-  assert.match(isolationContext({ project: r, here: r, sessionId: 'me', target: 'claude' }), /\.worktrees\/<rama>/);
+  assert.match(isolationContext({ project: r, here: r, sessionId: 'me', target: 'claude' }), /\.worktrees\/<branch>/);
   write(r, '.rsc/.no-worktree-isolation', '');
   assert.equal(isolationContext({ project: r, here: r, sessionId: 'me', target: 'claude' }), '');
 });
@@ -428,7 +428,7 @@ test('tsd19 · the per-turn rule names the state of THIS project, and the branch
   const open = repo();
   assert.match(branchRuleLine(open), /"main" is OPEN: code changes go straight on it\. Do not ask about branches/);
   const closed = repo(); write(closed, '.rsc/.no-trunk-open', '');
-  assert.match(branchRuleLine(closed), /"main" is CLOSED \(ramas y PR, decidido para este proyecto\): before EACH code change ask: a new branch, or unlock "main"\?/);
+  assert.match(branchRuleLine(closed), /"main" is CLOSED \(branches and PRs, decided for this project\): before EACH code change ask: a new branch, or unlock "main"\?/);
   git(closed, 'switch', '-q', '-c', 'feat/x');
   assert.match(branchRuleLine(closed), /this branch \("feat\/x"\), a new branch, or unlock "main"/);
   const ci = repo(); write(ci, '.github/workflows/ci.yml');

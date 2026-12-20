@@ -47,13 +47,14 @@ export function plain(text) {
 }
 
 // The closing block of `orient`, in words: the same lines, the same meaning.
-const COMPASS = [['\u{1F4CD}', 'Dónde estás:'], ['➡️', 'Siguiente:'], ['✅', 'Hecho:'], ['\u{1F9ED}', 'Decidido:']];
+// English, like the rest of the injected text; the agent writes them in the person's language.
+const COMPASS = [['\u{1F4CD}', 'Where you are:'], ['➡️', 'Next:'], ['✅', 'Done:'], ['\u{1F9ED}', 'Decided:']];
 
 export const NO_EMOJI_RULE = [
   '## Emoji are off in this project (.rsc/.no-emoji)',
   '',
   'No reply, commit, pull request or document carries an emoji, an arrow or a check mark symbol in this project, even when a skill or a template shows one: write the word instead.',
-  'Close every turn with the brújula in words: «Dónde estás:», «Siguiente:», and «Hecho:» or «Decidido:» when they carry something.',
+  'Close every turn with the brújula in words, in the person\'s language: "Where you are:", "Next:", and "Done:" or "Decided:" when they carry something.',
   '',
 ].join('\n');
 
@@ -65,7 +66,7 @@ export const NO_EMOJI_RULE = [
 export function noEmojiBody(body) {
   const text = String(body);
   if (text.includes(NO_EMOJI_RULE)) return text;
-  let out = text.replace(/\(\u{1F4CD}[^)]*\)/u, '(«Dónde estás:» · «Siguiente:», terminando en pregunta; «Hecho:» y «Decidido:» cuando hay algo hecho o decidido)');
+  let out = text.replace(/\(\u{1F4CD}[^)]*\)/u, '("Where you are:" · "Next:", ending in a question; "Done:" and "Decided:" when something was done or decided)');
   for (const [glyph, word] of COMPASS) out = out.split(glyph).join(word);
   return `${plain(out).replace(/\n*$/, '\n')}\n${NO_EMOJI_RULE}`;
 }

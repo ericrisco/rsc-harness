@@ -51,7 +51,7 @@ Test: could someone read only this message and act on it? If not, add the missin
   held (keys, boxes, a queue at a counter, a light switch). Never explain an unknown with another
   unknown. When a technical word is unavoidable (a command, a file), say what it does in the same
   sentence.
-- No profile — analogies, and ask once: "¿Te hablo en lenguaje técnico o con analogías?".
+- No profile — analogies, and ask once, in the person's language: "Shall I use technical terms or analogies?".
 
 Simple is never false. If an analogy leaves something important out, say what in one line.
 Simple is never childish: adult tone, no baby talk, no exclamation marks.
@@ -61,19 +61,21 @@ Simple is never childish: adult tone, no baby talk, no exclamation marks.
 ## The brújula block
 
 ```text
-📍 Dónde estás — the state, one sentence that stands alone
-✅ Qué has hecho — one line, only when something was done
-🧭 Por qué — one sentence, only when a decision was made
-➡️ Siguiente — 1-3 concrete options, ending in a question
+📍 Where you are — the state, one sentence that stands alone
+✅ What was done — one line, only when something was done
+🧭 Why — one sentence, only when a decision was made
+➡️ Next — 1-3 concrete options, ending in a question
 ```
+
+- The labels are written in the person's language.
 
 - 📍 and ➡️ every time. ✅ and 🧭 only when they carry something.
 - Emoji off (`.rsc/.no-emoji`, set by `rsc emoji off`): the block has no glyph. Its lines open with
-  `Dónde estás:`, `Hecho:`, `Decidido:` and `Siguiente:`, the same rules apply, and the session-start
+  `Where you are:`, `Done:`, `Decided:` and `Next:` (in the person's language), the same rules apply, and the session-start
   hook gives this form in the injected text. The ban covers every reply, commit, pull request and
   document in that project, even when another skill or a template shows an emoji: write the word.
 - Each line follows the voice above: one sentence, stands alone.
-- No turn ends in seco: a turn that finishes an action, reaches a fork, or could leave the person
+- No turn ends abruptly: a turn that finishes an action, reaches a fork, or could leave the person
   unsure ends with the block.
 - Outside any artifact. A text meant to be copied (email, post) is separated from the block.
 
