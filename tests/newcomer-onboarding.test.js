@@ -170,7 +170,11 @@ test('N01/N02/F09 · the plan a person reads at a terminal is the plan, not the 
   assert.match(human, /RSC_ONBOARDING_PLAN/, human.slice(0, 500));
   assert.doesNotMatch(human, /^AGENT: /m);
   assert.doesNotMatch(human, /Accept exactly this plan:|--accept-plan/);
-  assert.match(human, /^Managed paths: \d+ — .*\.claude\/skills\/ \(\d+\).* To list every one: add --show-paths\.$/m);
+  assert.match(human, /^Managed paths: \d+ — .*\.claude\/skills\/ \(\d+( \+ state file)?\).* To list every one: add --show-paths\.$/m);
+  // R2-N02: the two skill folders give the same skill count.
+  const counts = /\.claude\/skills\/ \((\d+)[^)]*\).*\.rsc\/skills\/ \((\d+)\)/.exec(human);
+  assert.ok(counts, human);
+  assert.equal(counts[1], counts[2], human);
   assert.doesNotMatch(human, /^ {2}\.rsc\/session-start\.mjs$/m, 'not one line per path');
   assert.match(human, /^Emoji: on \(rsc's default\)$/m);
   assert.doesNotMatch(human, /as before/);
@@ -179,6 +183,13 @@ test('N01/N02/F09 · the plan a person reads at a terminal is the plan, not the 
   const agent = inPty(cwd, { CLAUDECODE: '1' });
   assert.match(agent, /^AGENT: /m);
   assert.match(agent, /Accept exactly this plan: .*--accept-plan [a-f0-9]{64}/);
+});
+
+// R2-N02: the plan said `.claude/skills/ (36)` and `.rsc/skills/ (35)` while doctor said 35 installed.
+// The 36th is rsc's own bookkeeping file (`.claude/skills/.rsc-state.json`), not a skill.
+test('R2-N02 · skill folders count skills; rsc\'s state file is named, not counted as one', () => {
+  assert.equal(summarizePaths(['.claude/skills/a', '.claude/skills/b', '.claude/skills/.rsc-state.json', '.rsc/skills/a', '.rsc/skills/b']),
+    '.claude/skills/ (2 + state file) · .rsc/skills/ (2)');
 });
 
 test('N02 · managed paths summarised by folder, biggest first', () => {

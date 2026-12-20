@@ -82,13 +82,19 @@ export function nextStepLines({ cwd, plan, targetLabels }) {
 }
 
 /** N02 — «.claude/skills/ (35) · .rsc/ (31) · .gitignore …»: where the managed paths are, in one line. */
+// R2-N02: `.claude/skills/.rsc-state.json` is rsc's bookkeeping, not a skill; counted with the skills
+// it made the plan say 36 where `.rsc/skills/` and `rsc doctor` say 35.
+const STATE_FILE = /\/\.rsc-[^/]*$/;
 export function summarizePaths(paths) {
   const groups = new Map();
   for (const p of paths) {
     const parts = String(p).replace(/\/$/, '').split('/');
     const key = parts.length > 2 ? `${parts.slice(0, 2).join('/')}/` : parts.length === 2 ? `${parts[0]}/` : parts[0];
-    groups.set(key, (groups.get(key) || 0) + 1);
+    const g = groups.get(key) || { n: 0, state: false };
+    if (parts.length > 2 && STATE_FILE.test(String(p))) g.state = true; else g.n += 1;
+    groups.set(key, g);
   }
-  return [...groups].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([k, n]) => (n > 1 ? `${k} (${n})` : k)).join(' · ');
+  const label = (k, { n, state }) => (state ? `${k} (${n} + state file)` : n > 1 ? `${k} (${n})` : k);
+  return [...groups].sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0]))
+    .map(([k, g]) => label(k, g)).join(' · ');
 }
