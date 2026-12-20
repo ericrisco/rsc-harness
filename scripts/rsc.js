@@ -1368,7 +1368,16 @@ async function main() {
       }
       // Given paths are read whole (a forecast or a single file); a diff contributes its added lines.
       const texts = S.changeText(root, from, paths);
-      const r = { ...K.assess(paths, cfg, texts, S.changeDetails(root, from, paths)), policySource: policy.source, ...(against ? { base: against } : {}) };
+      const details = S.changeDetails(root, from, paths);
+      const r = { ...K.assess(paths, cfg, texts, details), policySource: policy.source, ...(against ? { base: against } : {}) };
+      // F12 — files of an install whose .rsc.json is not committed yet: named, with their weight.
+      const fresh = r.tier >= 2 ? K.uncommittedHarnessPaths(root, paths) : [];
+      if (fresh.length) {
+        const rest = paths.filter((p) => !fresh.includes(p));
+        const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([p]) => rest.includes(p)));
+        const tierWithout = rest.length ? K.assess(rest, cfg, pick(texts), pick(details)).tier : 0;
+        r.uncommittedHarness = { paths: fresh, tierWithout, onlyCause: tierWithout < 2 };
+      }
       say(argv.includes('--json') ? JSON.stringify(r, null, 2) : K.render(r));
       return;
     }
