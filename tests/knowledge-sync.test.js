@@ -438,8 +438,8 @@ test('ks65 · status says in one line what is waiting, from whom, and what of yo
   write(ana, '02-DOCS/wiki/convenciones.md', 'tabs\n');
   turn(ana);
   work(eric, 'fetch');
-  assert.equal(knowledgeSummary(eric).replace(/ \(last fetch [^)]*\)\.$/, ''),
-    'Knowledge sync: 1 change from Ana waiting on rsc/knowledge (02-DOCS/wiki/convenciones.md); they come into this branch with your next message');
+  assert.equal(knowledgeSummary(eric).replace(/ \(last fetch [^)]*\)\.$/, '.'),
+    'Knowledge sync: 1 change from Ana waiting on rsc/knowledge (02-DOCS/wiki/convenciones.md); it comes into this branch with your next message.');
   write(eric, '02-DOCS/wiki/mia.md', 'mine\n');
   assert.match(knowledgeSummary(eric), /1 file of yours goes up when the turn ends/);
   message(eric);

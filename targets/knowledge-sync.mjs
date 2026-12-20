@@ -1006,16 +1006,18 @@ export function knowledgeSummary(root) {
     const from = incoming.authors.map((a) => (incoming.authors.length > 1 ? `${a.count} from ${a.who}` : a.who)).join(', ');
     const closed = (line(root, ['rev-parse', '--abbrev-ref', 'HEAD']) === defaultBranch(root)) && trunkClosed(root);
     parts.push(`${plural(incoming.files.length, 'change', 'changes')} ${incoming.authors.length > 1 ? `(${from})` : `from ${from}`} waiting on ${KNOWLEDGE_BRANCH} (${listed(incoming.files, 3).replace(/ y (\d+) más$/, ' and $1 more')})${closed
-      ? '; this branch is closed, so they arrive with your next pull or on the first message in a working branch'
-      : '; they come into this branch with your next message'}`);
+      ? `; this branch is closed, so ${incoming.files.length === 1 ? 'it arrives' : 'they arrive'} with your next pull or on the first message in a working branch`
+      : `; ${incoming.files.length === 1 ? 'it comes' : 'they come'} into this branch with your next message`}`);
   }
   let local = [];
   try { local = changedKnowledge(root); } catch { /* unreadable status: say nothing about it */ }
   if (local.length) parts.push(`${plural(local.length, 'file', 'files')} of yours ${local.length === 1 ? 'goes' : 'go'} up when the turn ends`);
   if (s.queue.length) parts.push(`${plural(s.queue.length, 'commit', 'commits')} of yours waiting to go up to ${KNOWLEDGE_BRANCH}`);
-  const fetched = s.lastFetch ? `last fetch ${new Date(s.lastFetch).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'never fetched yet';
-  if (!parts.length) return `Knowledge sync is on: nothing waiting in either direction (${fetched}).`;
-  return `Knowledge sync: ${parts.join('; ')} (${fetched}).`;
+  // The background fetch does not record its time, only the one before a message does: no time is
+  // better than a wrong «never».
+  const fetched = s.lastFetch ? ` (last fetch ${new Date(s.lastFetch).toISOString().slice(0, 16).replace('T', ' ')} UTC)` : '';
+  if (!parts.length) return `Knowledge sync is on: nothing waiting in either direction${fetched}.`;
+  return `Knowledge sync: ${parts.join('; ')}${fetched}.`;
 }
 
 // ------------------------------------------------------------------ detached worker
