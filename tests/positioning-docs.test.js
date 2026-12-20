@@ -58,3 +58,19 @@ test('social-image sources carry the builder story without inventory as the head
     assert.doesNotMatch(body, /<h1>\s*272 skills/i, `${name} must not headline inventory`);
   }
 });
+
+// E2E 2026-12-19 (F01, F02, F03, F28): a newcomer coming from the videos looked for the three tools,
+// typed `npm view rsc` (somebody else's package), found no mention of Brain or Factory in this README,
+// and could not tell where a decision should be written when using rsc and Brain together.
+test('the README names the rsc family, the package name, and what goes to rsc or to Brain', () => {
+  const readme = surfaces.readme;
+  const top = readme.slice(0, readme.indexOf('## Your project has a way of working'));
+  assert.match(top, /`@ericrisco\/rsc`[\s\S]*command it installs is `rsc`[\s\S]*`rsc-harness`[\s\S]*unscoped `rsc` package on npm belongs to someone else/);
+  assert.match(top, /## The rsc family/);
+  assert.match(top, /\[github\.com\/ericrisco\/rsc-brain\]\(https:\/\/github\.com\/ericrisco\/rsc-brain\)/);
+  assert.match(top, /\*\*rsc-factory\*\* \| Not public yet: private beta\./);
+  assert.doesNotMatch(top, /github\.com\/ericrisco\/rsc-factory/, 'no link to a repository nobody can open');
+  assert.match(top, /### rsc and Brain together/);
+  assert.match(top, /do not sync with each other today/);
+  assert.match(top, /source of truth/);
+});
