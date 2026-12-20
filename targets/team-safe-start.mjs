@@ -6,14 +6,16 @@
 //   relocateOldWorktrees  — worktrees older versions made OUTSIDE the project (sibling folders) move
 //                           into `.worktrees/`. Only the ones rsc made, never one a session is working
 //                           in, and a failure leaves it where it was. Spec clarify P6.
-//   teamSafeAnnouncement  — once per project and machine, what changed in 3.0 and how to turn each
-//                           part off. Spec, global criterion.
+//   teamSafeAnnouncement  — once per project and machine, when there is a team or a closed default
+//                           branch: how the agent works with others, and how to turn each
+//                           part off. Spec, global criterion. All three speak messageLanguage().
 //
 // Each returns the text to say, or ''. None throws: a session start is never worth breaking.
 // Standalone siblings under `.rsc/`: trunk-policy.mjs, worktree-reaper.mjs, session-memory-core.mjs.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { messageLanguage, trunkClosed } from './trunk-policy.mjs';
 
 const git = (root, args) => {
   try { return execFileSync('git', args, { windowsHide: true, cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 8000 }).trim(); }
@@ -41,7 +43,7 @@ const RESCUE_MARK = '.team-safe-3-rescue';
 
 /** Once per project and machine, the first session with 3.0 (spec P4): after that, commits on the
  *  default branch are the person's own business (P3), never moved again (review M1). */
-export async function rescueTrunkCommits(root) {
+export async function rescueTrunkCommits(root, env = process.env) {
   try {
     const mark = join(root, '.rsc', RESCUE_MARK);
     if (existsSync(mark)) return '';
@@ -58,17 +60,25 @@ export async function rescueTrunkCommits(root) {
     const name = `rescue/${trunk}-${stamp()}`;
     if (!ok(root, ['branch', name, 'HEAD'])) return '';
     // --keep refuses instead of losing anything: a change in progress that the reset would touch.
+    const es = messageLanguage(root, env) === 'es';
     if (!ok(root, ['reset', '--quiet', '--keep', remote])) {
-      return `rsc · ${ahead} commit(s) en «${trunk}» que no están en el remoto, y este proyecto tiene «${trunk}» cerrada para el agente. ` +
-        `Los he copiado a la rama «${name}», pero no he podido dejar «${trunk}» como en el remoto porque hay cambios sin guardar que se verían afectados. ` +
-        `Díselo a la persona en una línea; cuando esos cambios estén a salvo: \`git reset --keep origin/${trunk}\`.`;
+      return es
+        ? `rsc · ${ahead} commit(s) en «${trunk}» que no están en el remoto, y este proyecto tiene «${trunk}» cerrada para el agente. ` +
+          `Los he copiado a la rama «${name}», pero no he podido dejar «${trunk}» como en el remoto porque hay cambios sin guardar que se verían afectados. ` +
+          `Díselo a la persona en una línea; cuando esos cambios estén a salvo: \`git reset --keep origin/${trunk}\`.`
+        : `rsc · ${ahead} commit(s) on "${trunk}" are not on the remote, and this project keeps "${trunk}" closed for the agent. ` +
+          `I copied them to the branch "${name}", but could not make "${trunk}" match the remote: uncommitted changes would be touched. ` +
+          `Tell the person in one line; once those changes are safe: \`git reset --keep origin/${trunk}\`.`;
     }
-    return `rsc · Había ${ahead} commit(s) en «${trunk}» que nunca llegaron al remoto, y en este proyecto «${trunk}» está cerrada para el agente. ` +
-      `Los he movido a la rama «${name}» y «${trunk}» vuelve a estar igual que en el remoto. Díselo a la persona en una línea.`;
+    return es
+      ? `rsc · Había ${ahead} commit(s) en «${trunk}» que nunca llegaron al remoto, y en este proyecto «${trunk}» está cerrada para el agente. ` +
+        `Los he movido a la rama «${name}» y «${trunk}» vuelve a estar igual que en el remoto. Díselo a la persona en una línea.`
+      : `rsc · ${ahead} commit(s) on "${trunk}" never reached the remote, and this project keeps "${trunk}" closed for the agent. ` +
+        `I moved them to the branch "${name}" and "${trunk}" matches the remote again. Tell the person in one line.`;
   } catch { return ''; }
 }
 
-export async function relocateOldWorktrees(root) {
+export async function relocateOldWorktrees(root, env = process.env) {
   try {
     const W = await import(new URL('./worktree-reaper.mjs', import.meta.url));
     // Moving a folder is destructive, so this fails closed: without the memory nobody can be seen
@@ -80,6 +90,7 @@ export async function relocateOldWorktrees(root) {
       ...M.otherActiveSessions({ cwd: root, worktreeCwd: path }),
       ...M.otherActiveSessions({ cwd: path, worktreeCwd: path }),
     ];
+    const es = messageLanguage(root, env) === 'es';
     const home = real(root);
     const moved = [];
     const left = [];
@@ -88,44 +99,37 @@ export async function relocateOldWorktrees(root) {
       if (isInside(path, home)) continue; // already inside
       if (W.atWorkspaceRoot?.(path, home)) continue; // a project folder's worktree, at the workspace root on purpose
       if (W.provenanceOf(root, { ...wt, path }) !== 'rsc') continue;
-      if (others(path).length) { left.push(`${path} (una sesión trabaja en él)`); continue; }
+      if (others(path).length) { left.push(es ? `${path} (una sesión trabaja en él)` : `${path} (a session is working in it)`); continue; }
       const name = basename(path);
       const dest = join(home, '.worktrees', name.startsWith(`${basename(home)}-`) ? name.slice(basename(home).length + 1) : name);
       if (sameDir(dest, path)) continue; // it IS the destination: already inside, under another spelling
-      if (existsSync(dest)) { left.push(`${path} (ya existe ${dest})`); continue; }
+      if (existsSync(dest)) { left.push(es ? `${path} (ya existe ${dest})` : `${path} (${dest} already exists)`); continue; }
       mkdirSync(join(home, '.worktrees'), { recursive: true });
       if (ok(root, ['worktree', 'move', path, dest])) moved.push(`${path} → .worktrees/${basename(dest)}`);
-      else left.push(`${path} (git no ha podido moverlo)`);
+      else left.push(es ? `${path} (git no ha podido moverlo)` : `${path} (git could not move it)`);
     }
     if (!moved.length && !left.length) return '';
-    return [
+    return (es ? [
       moved.length ? `rsc · Worktrees de versiones antiguas movidos dentro del proyecto: ${moved.join('; ')}.` : '',
       left.length ? `rsc · Sin mover, se reintenta en otra sesión: ${left.join('; ')}.` : '',
       'Díselo a la persona en una línea.',
-    ].filter(Boolean).join(' ');
+    ] : [
+      moved.length ? `rsc · Worktrees from older versions moved inside the project: ${moved.join('; ')}.` : '',
+      left.length ? `rsc · Not moved, retried in another session: ${left.join('; ')}.` : '',
+      'Tell the person in one line.',
+    ]).filter(Boolean).join(' ');
   } catch { return ''; }
 }
 
 const MARK = '.team-safe-3';
 
-// Which language to say it in. The profile's `language:` frontmatter field when there is one, then the
-// locale the assistant runs under, and English when neither says: this banner reached English-speaking
-// users in Spanish. The other always-on texts are English and ask the agent to relay them in the
-// person's language; this one keeps a Spanish version because it was written for Spanish users first.
-export function announcementLanguage(root, env = process.env) {
-  try {
-    const profile = readFileSync(join(root, '02-DOCS', 'wiki', 'harness', 'user-profile.md'), 'utf8');
-    const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(profile)?.[1] || '';
-    const declared = /^(?:language|lang|idioma)\s*:\s*["']?([^"'\r\n]+)/mi.exec(front)?.[1]?.trim().toLowerCase();
-    if (declared) return /^(es|spa|español|espanol|castellano|spanish)\b/.test(declared) ? 'es' : 'en';
-  } catch { /* no profile: fall through to the locale */ }
-  const locale = String(env.LC_ALL || env.LC_MESSAGES || env.LANG || '').toLowerCase();
-  return /^es([_.-]|$)/.test(locale) ? 'es' : 'en';
-}
+// Which language to say it in: the shared rule in trunk-policy.mjs (profile, then locale, then
+// English), so every note of a session start speaks one language. Kept under its old name.
+export const announcementLanguage = messageLanguage;
 
 const ANNOUNCEMENT = {
   es: `
-===== rsc 3.0 · equipo seguro por defecto =====
+===== rsc · equipo seguro por defecto =====
 ACTION: díselo a la persona en pocas líneas, una vez, antes de su petición:
 1. Si la rama principal está abierta (proyectos sencillos), el agente trabaja en ella sin preguntar.
    Si está cerrada (código a largo plazo, CI o equipo), pregunta antes de cada cambio: ¿esta rama,
@@ -139,7 +143,7 @@ ACTION: díselo a la persona en pocas líneas, una vez, antes de su petición:
 ==============================================
 `,
   en: `
-===== rsc 3.0 · team-safe by default =====
+===== rsc · team-safe by default =====
 ACTION: tell the person in a few lines, once, before their request, in their language:
 1. If the default branch is open (simple projects), the agent works on it without asking.
    If it is closed (long-lived code, CI or a team), it asks before each change: this branch,
@@ -156,25 +160,27 @@ ACTION: tell the person in a few lines, once, before their request, in their lan
 };
 
 /**
- * Whether there is anybody to be team-safe with: a remote, or commits by more than one author. The
- * banner talks about closed branches, worktrees for other sessions, `rsc/knowledge` and pull requests;
- * to one person with no remote it is noise (E2E 2026-12-19, F15: a solo, local, small project got it
- * on its first session). Not marked as said when it stays quiet, so it comes once the team does.
+ * Whether there is anybody to be team-safe with: commits by more than one author in recent history,
+ * or a default branch the project keeps closed (CI, a deployment, a team, or «bloquea main»). The
+ * banner talks about closed branches, worktrees for other sessions, `rsc/knowledge` and pull
+ * requests; to one person it is noise, a remote included (E2E 2026-12-19, F15/N05: a solo project
+ * with a GitHub remote got the whole banner on its first session). Not marked as said when it stays
+ * quiet, so it comes once there is a team or a closed branch.
  */
-export function hasTeamOrRemote(root) {
-  if (git(root, ['remote'])) return true;
+export function teamOrClosedBranch(root) {
   const authors = git(root, ['log', '-n', '200', '--format=%ae']);
-  return new Set(String(authors || '').split('\n').filter(Boolean)).size > 1;
+  if (new Set(String(authors || '').split('\n').filter(Boolean)).size > 1) return true;
+  return trunkClosed(root);
 }
 
 export function teamSafeAnnouncement(root, env = process.env) {
   try {
     const mark = join(root, '.rsc', MARK);
     if (existsSync(mark)) return '';
-    if (!hasTeamOrRemote(root)) return '';
+    if (!teamOrClosedBranch(root)) return '';
     mkdirSync(join(root, '.rsc'), { recursive: true });
     writeFileSync(mark, `${new Date().toISOString()}\n`);
-    return ANNOUNCEMENT[announcementLanguage(root, env)];
+    return ANNOUNCEMENT[messageLanguage(root, env)];
   } catch { return ''; }
 }
 

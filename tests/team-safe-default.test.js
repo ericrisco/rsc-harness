@@ -246,7 +246,7 @@ test('tsd31 · a change in progress the reset would touch stops it: copied, not 
   withRemote(r);
   write(r, 'a.txt', 'agent\n'); git(r, 'add', '-A'); git(r, 'commit', '-q', '-m', 'agent');
   write(r, 'a.txt', 'in progress\n');
-  const said = await rescueTrunkCommits(r);
+  const said = await rescueTrunkCommits(r, { LANG: 'es_ES.UTF-8' });
   assert.match(said, /no he podido dejar/);
   assert.match(said, /git reset --keep origin\/main/, 'P6: how to finish is in the message');
   assert.equal(readFileSync(join(r, 'a.txt'), 'utf8'), 'in progress\n', 'the change in progress was lost');
@@ -265,7 +265,7 @@ test('tsd33 · an old sibling worktree made by rsc moves into .worktrees/, keepi
   const sibling = `${r}-feat-x`;
   git(r, 'worktree', 'add', '-q', sibling, '-b', 'feat/x');
   write(sibling, 'unsaved.txt', 'not committed\n');
-  const said = await relocateOldWorktrees(r);
+  const said = await relocateOldWorktrees(r, { LANG: 'es_ES.UTF-8' });
   assert.match(said, /movidos dentro del proyecto/);
   const dest = join(r, '.worktrees', 'feat-x');
   assert.equal(readFileSync(join(dest, 'unsaved.txt'), 'utf8'), 'not committed\n');
@@ -281,7 +281,7 @@ test('tsd34 · a worktree made by hand, or one a session is working in, is not m
   git(r, 'worktree', 'add', '-q', busy, '-b', 'feat/busy');
   write(busy, 'w.txt', 'w');
   capture({ cwd: r, worktreeCwd: busy, sessionId: 'other', target: 'codex', event: 'edit', editDelta: 1 });
-  const said = await relocateOldWorktrees(r);
+  const said = await relocateOldWorktrees(r, { LANG: 'es_ES.UTF-8' });
   assert.ok(existsSync(mine), 'a hand-made worktree was moved');
   assert.ok(existsSync(busy), 'a worktree with an active session was moved');
   assert.match(said, /una sesión trabaja en él/);
@@ -296,7 +296,7 @@ test('tsd36 · a session journaled in the old worktree\'s own store also keeps i
   // The sibling carries its own .rsc.json, so its session writes to the sibling's store, not r's.
   capture({ cwd: sibling, worktreeCwd: sibling, sessionId: 'S1', target: 'claude', event: 'edit', editDelta: 1 });
   assert.equal(otherActiveSessions({ cwd: r, worktreeCwd: sibling }).length, 0, 'precondition: invisible from r');
-  const said = await relocateOldWorktrees(r);
+  const said = await relocateOldWorktrees(r, { LANG: 'es_ES.UTF-8' });
   assert.ok(existsSync(sibling), 'a worktree in use was moved');
   assert.match(said, /una sesión trabaja en él/);
 });
@@ -312,9 +312,9 @@ test('tsd37 · the rescue runs once: a commit the person makes on main later is 
   assert.equal(git(r, 'branch', '--list', 'rescue/*'), '');
 });
 
-test('tsd35 · the 3.0 announcement is said once per project and machine, with every way to turn it off', async () => {
+test('tsd35 · the team-safe announcement is said once per project and machine, with every way to turn it off', async () => {
   const { teamSafeAnnouncement } = await import('../targets/team-safe-start.mjs');
-  const r = repo(); withRemote(r);
+  const r = repo({ authors: ['Eric', 'Laia'] });
   write(r, '02-DOCS/wiki/harness/user-profile.md', '---\ntechnical_level: technical\nlanguage: es\n---\n# Perfil\n');
   const first = teamSafeAnnouncement(r, {});
   for (const off of ['desbloquea main', 'no uses worktrees', 'pedir el otro', 'rsc knowledge-sync off']) assert.match(first, new RegExp(off));
@@ -323,15 +323,19 @@ test('tsd35 · the 3.0 announcement is said once per project and machine, with e
 
 // E2E defect 12: the banner was Spanish-only, shown to everyone. The language comes from the
 // profile's `language:` field, then the locale, and is English when neither says.
-test('tsd35b · the 3.0 announcement is English unless the profile or the locale says otherwise', async () => {
+// E2E 2026-12-19 (F15/N05): the title still said "rsc 3.0" on a 4.x install; the version is gone.
+test('tsd35b · the team-safe announcement is English unless the profile or the locale says otherwise, and names no old version', async () => {
   const { teamSafeAnnouncement } = await import('../targets/team-safe-start.mjs');
-  const team = () => { const r = repo(); withRemote(r); return r; };
+  const team = () => repo({ authors: ['Eric', 'Laia'] });
   const english = teamSafeAnnouncement(team(), {});
-  assert.match(english, /rsc 3\.0 · team-safe by default/);
+  assert.match(english, /rsc · team-safe by default/);
+  assert.doesNotMatch(english, /3\.0/, 'a stale version number in the banner');
   for (const off of ['unlock main', 'rsc isolation off', 'ask for the other', 'rsc knowledge-sync off']) assert.match(english, new RegExp(off));
   assert.doesNotMatch(english, /díselo|desbloquea/);
 
-  assert.match(teamSafeAnnouncement(team(), { LANG: 'es_ES.UTF-8' }), /equipo seguro por defecto/, 'Spanish locale');
+  const spanish = teamSafeAnnouncement(team(), { LANG: 'es_ES.UTF-8' });
+  assert.match(spanish, /rsc · equipo seguro por defecto/, 'Spanish locale');
+  assert.doesNotMatch(spanish, /3\.0|team-safe|unlock main/, 'one language per message');
   assert.match(teamSafeAnnouncement(team(), { LANG: 'C.UTF-8' }), /team-safe by default/, 'neutral locale → English');
 
   const profiled = team();
@@ -339,17 +343,46 @@ test('tsd35b · the 3.0 announcement is English unless the profile or the locale
   assert.match(teamSafeAnnouncement(profiled, { LANG: 'es_ES.UTF-8' }), /team-safe by default/, 'the profile wins over the locale');
 });
 
-// E2E 2026-12-19 (F15): a solo, local, small project got the whole team banner — closed branches,
-// worktrees, rsc/knowledge, pull requests — on its first session. It waits for a remote or a teammate.
-test('tsd35c · one person with no remote gets no team banner, and gets it once a remote or a teammate appears', async () => {
+// E2E 2026-12-19 (F15, N05): a solo, small project got the whole team banner — closed branches,
+// worktrees, rsc/knowledge, pull requests — on its first session, and a remote alone still set it off.
+// It waits for a teammate (two commit authors) or a default branch the project closed.
+test('tsd35c · one person gets no team banner, even with a remote; a teammate or a closed default branch brings it', async () => {
   const { teamSafeAnnouncement } = await import('../targets/team-safe-start.mjs');
   const solo = repo();
   assert.equal(teamSafeAnnouncement(solo, {}), '', 'solo and local: nothing to be team-safe with');
-  assert.equal(teamSafeAnnouncement(solo, {}), '');
   withRemote(solo);
-  assert.match(teamSafeAnnouncement(solo, {}), /team-safe by default/, 'a remote: said, once');
+  assert.equal(teamSafeAnnouncement(solo, {}), '', 'solo with a remote: still one person, still nothing');
+  write(solo, 'Dockerfile'); git(solo, 'add', '-A'); git(solo, 'commit', '-q', '-m', 'docker');
+  assert.match(teamSafeAnnouncement(solo, {}), /team-safe by default/, 'the default branch is closed now: said, once');
   assert.equal(teamSafeAnnouncement(solo, {}), '');
   assert.match(teamSafeAnnouncement(repo({ authors: ['Eric', 'Laia'] }), {}), /team-safe by default/, 'two authors: a team');
+});
+
+// N05: the rescue and relocation notes were Spanish-only next to English notes; one language, chosen
+// the same way as the banner.
+test('tsd35d · the rescue and relocation notes follow the project language, English by default', async () => {
+  const { rescueTrunkCommits, relocateOldWorktrees } = await import('../targets/team-safe-start.mjs');
+  const stranded = () => {
+    const r = repo(); write(r, 'Dockerfile'); git(r, 'add', '-A'); git(r, 'commit', '-q', '-m', 'docker');
+    withRemote(r);
+    write(r, 'a.txt', 'agent\n'); git(r, 'add', '-A'); git(r, 'commit', '-q', '-m', 'agent');
+    return r;
+  };
+  const en = await rescueTrunkCommits(stranded(), {});
+  assert.match(en, /1 commit\(s\) on "main"/);
+  assert.match(en, /Tell the person in one line/);
+  assert.doesNotMatch(en, /Díselo|rama|movido/);
+  assert.match(await rescueTrunkCommits(stranded(), { LANG: 'es_ES.UTF-8' }), /Los he movido a la rama/);
+
+  const moved = async (env) => {
+    const r = repo();
+    git(r, 'worktree', 'add', '-q', `${r}-feat-x`, '-b', 'feat/x');
+    return relocateOldWorktrees(r, env);
+  };
+  const enMoved = await moved({});
+  assert.match(enMoved, /moved inside the project/);
+  assert.doesNotMatch(enMoved, /Díselo|movidos/);
+  assert.match(await moved({ LANG: 'es_ES.UTF-8' }), /movidos dentro del proyecto/);
 });
 
 // ------------------------------------------------------------------ the switches a person asks for
