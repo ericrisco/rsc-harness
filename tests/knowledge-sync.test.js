@@ -956,3 +956,19 @@ test('ks-emoji-off · a docs(auto) commit without emoji still counts as rsc\'s o
   assert.match(msg, /^docs\(auto\): 02-DOCS\/wiki\/ftd\/x\.md \[skip ci\]/);
   assert.doesNotMatch(msg, PICTO);
 });
+
+// N05 (re-test 2026-12-20): on a project that works straight on main, the first note said knowledge
+// "reaches the default branch inside your pull requests" — there are no pull requests there.
+test('ks69 · the first note describes the project\'s own workflow: straight on main, or pull requests', () => {
+  const saved = process.env.RSC_LANG;
+  process.env.RSC_LANG = 'en';
+  try {
+    const open = team().eric;
+    const said = onRequest(open, { spawnFetch: false });
+    assert.match(said, /committed into this branch with your next message/, said);
+    assert.doesNotMatch(said, /pull request/);
+    const closed = team().eric;
+    makeComplex(closed);
+    assert.match(onRequest(closed, { spawnFetch: false }), /reaches the default branch inside your pull requests/);
+  } finally { process.env.RSC_LANG = saved; }
+});

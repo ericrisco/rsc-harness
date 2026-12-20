@@ -207,9 +207,15 @@ const TEXT = {
       `To read one now: git show origin/${KNOWLEDGE_BRANCH}:<file>.`,
     brought: (n, from) => `Brought in ${n} knowledge file${n === 1 ? '' : 's'} (${from}).`,
     theirs: (who, list) => `${who} changed ${list}, which you have touched too. I do not bring it in on my own: your version is untouched.`,
-    announcement: 'Knowledge sync is on: what you change in 01-TOOLS/, 02-DOCS/wiki/ and 02-DOCS/attachments/ travels to your team ' +
-      `on the ${KNOWLEDGE_BRANCH} branch (never to the default branch; there with [skip ci]), and what others change reaches your ` +
-      'working branch. It reaches the default branch inside your pull requests. To turn it off in this project: `rsc knowledge-sync off`.',
+    // N05: the note follows the project's workflow. A closed default branch gets knowledge through pull
+    // requests; an open one (work straight on main) gets it committed by the sync itself.
+    announcement: (closed) => (closed
+      ? 'Knowledge sync is on: what you change in 01-TOOLS/, 02-DOCS/wiki/ and 02-DOCS/attachments/ travels to your team ' +
+        `on the ${KNOWLEDGE_BRANCH} branch (never to the default branch; there with [skip ci]), and what others change reaches your ` +
+        'working branch. It reaches the default branch inside your pull requests.'
+      : 'Knowledge sync is on: what you change in 01-TOOLS/, 02-DOCS/wiki/ and 02-DOCS/attachments/ is committed here and shared ' +
+        `with your team on the ${KNOWLEDGE_BRANCH} branch ([skip ci]), and what others change is committed into this branch with ` +
+        'your next message; it reaches the remote when you push.') + ' To turn it off in this project: `rsc knowledge-sync off`.',
     fetchFailed: (e) => `Knowledge sync failed while bringing changes in: ${e}`,
     commitFailed: (e) => `Knowledge sync could not commit: ${e}`,
     failed: (e) => `Knowledge sync failed: ${e}`,
@@ -227,10 +233,13 @@ const TEXT = {
       `Para leer uno ya: git show origin/${KNOWLEDGE_BRANCH}:<fichero>.`,
     brought: (n, from) => `Traídos ${n} fichero(s) de conocimiento (${from}).`,
     theirs: (who, list) => `${who} cambió ${list}, que tú también has tocado. No lo traigo solo: tu versión sigue intacta.`,
-    announcement: 'La sincronización del conocimiento está activa: lo que cambies en 01-TOOLS/, 02-DOCS/wiki/ ' +
-      `y 02-DOCS/attachments/ viaja a tu equipo por la rama ${KNOWLEDGE_BRANCH} (nunca a la principal; allí con ` +
-      '[skip ci]) y lo de los demás te llega a tu rama de trabajo. Llega a la principal dentro de vuestras PRs. ' +
-      'Para apagarla en este proyecto: `rsc knowledge-sync off`.',
+    announcement: (closed) => (closed
+      ? 'La sincronización del conocimiento está activa: lo que cambies en 01-TOOLS/, 02-DOCS/wiki/ ' +
+        `y 02-DOCS/attachments/ viaja a tu equipo por la rama ${KNOWLEDGE_BRANCH} (nunca a la principal; allí con ` +
+        '[skip ci]) y lo de los demás te llega a tu rama de trabajo. Llega a la principal dentro de vuestras PRs.'
+      : 'La sincronización del conocimiento está activa: lo que cambies en 01-TOOLS/, 02-DOCS/wiki/ y 02-DOCS/attachments/ ' +
+        `se comitea aquí y se comparte con tu equipo por la rama ${KNOWLEDGE_BRANCH} ([skip ci]), y lo de los demás se comitea ` +
+        'en esta rama con tu próximo mensaje; llega al remoto cuando haces push.') + ' Para apagarla en este proyecto: `rsc knowledge-sync off`.',
     fetchFailed: (e) => `La sincronización del conocimiento falló al traer cambios: ${e}`,
     commitFailed: (e) => `La sincronización del conocimiento no pudo comitear: ${e}`,
     failed: (e) => `La sincronización del conocimiento falló: ${e}`,
@@ -961,7 +970,7 @@ export function checkRemote(root, timeout = STATUS_FETCH_MS) {
   return result;
 }
 
-const announcement = (root) => `${tag(root, '🔄')}${say(root).announcement}`;
+const announcement = (root) => `${tag(root, '🔄')}${say(root).announcement(trunkClosed(root))}`;
 
 /** UserPromptSubmit: apply what was fetched, say what happened, fetch again in the background. */
 export function onRequest(root, { spawnFetch = true } = {}) {
