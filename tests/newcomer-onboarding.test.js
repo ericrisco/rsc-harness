@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from './helpers/scratch.js';
+import { join } from 'node:path';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { buildOnboardingPlan, normalizeOnboarding, scanProject, SKILL_PURPOSE } from '../scripts/lib/onboarding.js';
+import { loadManifest, skillsForProfile } from '../scripts/lib/manifest.js';
+import { agentChoices, initialSelection } from '../scripts/lib/ui.js';
+import { planAgentLines, nextStepLines, constitutionPendingLine } from '../scripts/lib/onboarding-text.js';
+
+// A newcomer installed rsc into a small TypeScript API and read every line it printed
+// (E2E 2026-12-19, «Álex»). Each test below is one of the places where what rsc printed did not
+// tell a person what was going on. The friction id is in each title.
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const CLI = join(ROOT, 'scripts/rsc.js');
+const env = { ...process.env, RSC_NO_UPDATE_CHECK: '1' };
+const run = (cwd, args) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', input: '', env });
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+/** Álex's project before rsc: a three-endpoint TypeScript API, under git, one commit. */
+function tasksApi() {
+  const cwd = mkdtempSync(join(tmpdir(), 'rsc-newcomer-'));
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({
+    name: 'tasks-api', type: 'module', scripts: { test: 'node --test' },
+    dependencies: { express: '^5.0.0' }, devDependencies: { typescript: '^5.6.0', tsx: '^4.0.0' },
+  }));
+  writeFileSync(join(cwd, 'tsconfig.json'), '{"compilerOptions":{"strict":true}}');
+  mkdirSync(join(cwd, 'src'));
+  writeFileSync(join(cwd, 'src', 'app.ts'), 'export const app = 1;\n');
+  mkdirSync(join(cwd, 'test'));
+  writeFileSync(join(cwd, 'test', 'app.test.ts'), 'import "../src/app";\n');
+  writeFileSync(join(cwd, 'README.md'), '# tasks-api\n');
+  writeFileSync(join(cwd, '.gitignore'), 'node_modules/\n');
+  git(cwd, 'init', '-q', '-b', 'main');
+  git(cwd, 'config', 'user.name', 'Alex');
+  git(cwd, 'config', 'user.email', 'alex@example.com');
+  git(cwd, 'add', '-A');
+  git(cwd, 'commit', '-q', '-m', 'init tasks-api');
+  return cwd;
+}
+
+const smallRecord = { technicalLevel: 'technical', projectKind: 'software', goal: 'Small tasks API', softwareScope: 'small', workflow: 'main', targets: ['claude'] };
+const ARGS = ['onboard', '--technical-level', 'technical', '--project-kind', 'software', '--goal', 'Small tasks API',
+  '--software-scope', 'small', '--workflow', 'main', '--target', 'claude'];
+
+function onboarded() {
+  const cwd = tasksApi();
+  const preview = run(cwd, ARGS);
+  const id = /--accept-plan ([a-f0-9]{64})/.exec(preview.stdout)?.[1];
+  assert.ok(id, preview.stdout + preview.stderr);
+  const applied = run(cwd, [...ARGS, '--accept-plan', id]);
+  assert.match(applied.stdout, /RSC_ONBOARDING_READY/, applied.stdout + applied.stderr);
+  return { cwd, preview, applied };
+}
+
+test('F05 · outside a terminal, one human sentence comes before the machine line, which stays intact', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rsc-newcomer-'));
+  const out = run(cwd, ['onboard']);
+  assert.equal(out.status, 2);
+  const lines = out.stderr.trim().split('\n');
+  assert.equal(lines.length, 2, out.stderr);
+  assert.match(lines[0], /^rsc needs a few answers before it writes anything/);
+  assert.match(lines[0], /npx @ericrisco\/rsc onboard/);
+  assert.ok(lines[1].startsWith('RSC_ONBOARDING_REQUIRED {'), 'the machine line is still a line of its own');
+  const payload = JSON.parse(lines[1].slice('RSC_ONBOARDING_REQUIRED '.length));
+  assert.equal(payload.code, 'RSC_ONBOARDING_REQUIRED');
+});
+
+test('F06 · the assistant detected here starts ticked in the picker; the others do not', () => {
+  const targets = [{ id: 'claude', label: 'Claude Code', hint: '.claude/skills/' }, { id: 'codex', label: 'Codex CLI', hint: 'AGENTS.md' }];
+  const items = agentChoices(targets, 'claude');
+  assert.deepEqual(initialSelection(items), [0]);
+  assert.match(items[0].label, /detected here/);
+  assert.deepEqual(initialSelection(agentChoices(targets, undefined)), [], 'nothing detected, nothing ticked');
+});
+
+test('F06 · without a TTY, Enter on the picker takes the ticked assistant and says so', async () => {
+  const script = `import { pickFrom } from ${JSON.stringify(join(ROOT, 'scripts/lib/ui.js'))};
+const got = await pickFrom('Which?', [{ id: 'claude', label: 'Claude Code', selected: true }, { id: 'codex', label: 'Codex' }]);
+console.log('GOT ' + JSON.stringify(got));`;
+  const out = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', input: '\n' });
+  assert.match(out.stdout, /\[x\] Claude Code/);
+  assert.match(out.stdout, /Enter for the ticked one \(1\)/);
+  assert.match(out.stdout, /GOT \["claude"\]/);
+});
+
+test('F07 · a TypeScript Node API gets its stack skills, with the file that proves each one', () => {
+  const plan = buildOnboardingPlan(normalizeOnboarding(smallRecord), scanProject(tasksApi()));
+  for (const [id, file] of [['typescript', 'tsconfig.json'], ['nodejs', 'package.json']]) {
+    assert.ok(plan.policy.skills.includes(id), `${id} proposed`);
+    const decision = plan.decisions.find((d) => d.kind === 'skill' && d.id === id);
+    assert.equal(decision.provenance, 'workspace-evidence');
+    assert.match(decision.reason, new RegExp(`\\(${file.replace('.', '\\.')}\\)`), decision.reason);
+  }
+});
+
+test('F07 · every skill gets a reason about itself, not one sentence shared by all', () => {
+  const plan = buildOnboardingPlan(normalizeOnboarding(smallRecord), scanProject(tasksApi()));
+  const skills = plan.decisions.filter((d) => d.kind === 'skill');
+  assert.ok(skills.length > 20);
+  assert.equal(new Set(skills.map((d) => d.reason)).size, skills.length, 'two skills share a reason');
+  for (const d of skills) assert.doesNotMatch(d.reason, /Included in the development workflow/);
+  // Backend only: design and ux say there is nothing here for them yet.
+  for (const id of ['design', 'ux']) {
+    assert.match(skills.find((d) => d.id === id).reason, /no UI files found here/);
+  }
+  assert.match(skills.find((d) => d.id === 'specify').reason, /idle at small scope/);
+});
+
+test('F07 · a project with a front end says which file is the UI', () => {
+  const cwd = tasksApi();
+  writeFileSync(join(cwd, 'src', 'App.tsx'), 'export default () => null;\n');
+  const plan = buildOnboardingPlan(normalizeOnboarding(smallRecord), scanProject(cwd));
+  assert.match(plan.decisions.find((d) => d.id === 'design').reason, /UI found here \(src\/App\.tsx\)/);
+});
+
+test('F07 · each skill a profile installs has its own purpose line, so a new one cannot ship with none', () => {
+  const catalog = loadManifest();
+  const missing = skillsForProfile(catalog, 'core').filter((id) => !SKILL_PURPOSE[id]);
+  assert.deepEqual(missing, []);
+});
+
+test('F08 · the deferred reasons agree with what was selected', () => {
+  const plan = buildOnboardingPlan(normalizeOnboarding(smallRecord), scanProject(tasksApi()));
+  const guard = plan.decisions.find((d) => d.id === 'gitmoji-guard');
+  assert.equal(guard.state, 'deferred');
+  assert.doesNotMatch(guard.reason, /No selected target/, 'Claude Code IS selected');
+  assert.match(guard.reason, /Claude Code is selected/);
+  assert.ok(!guard.reevaluateWhen.some((r) => /Claude Code is selected/.test(r)), 'it already is');
+  const asdd = plan.decisions.find((d) => d.kind === 'workflow' && d.id === 'asdd');
+  assert.match(asdd.reason, /installed \(see Managed paths\); the practice is not the default lane yet/);
+  const codex = buildOnboardingPlan(normalizeOnboarding({ ...smallRecord, softwareScope: 'growing', targets: ['codex'] }), scanProject(tasksApi()));
+  assert.match(codex.decisions.find((d) => d.id === 'gitmoji-guard').reason, /runs only in Claude Code, which is not among the selected/);
+});
+
+test('F09 · AGENT instructions are for agents: hidden from a person at a terminal, kept otherwise', () => {
+  const record = normalizeOnboarding(smallRecord);
+  assert.deepEqual(planAgentLines(record, { interactive: true }), []);
+  const agent = planAgentLines(record, { interactive: false });
+  assert.equal(agent.length, 3);
+  for (const line of agent) assert.ok(line.startsWith('AGENT: '));
+});
+
+test('F10 · after READY, three next steps: the exact commit, the assistant to open, a first task', () => {
+  const { applied } = onboarded();
+  const out = applied.stdout;
+  const after = out.slice(out.indexOf('RSC_ONBOARDING_READY'));
+  assert.match(after, /Next steps:/);
+  assert.match(after, /1\. Commit the harness files on their own, before your first change: git add .*\.rsc\.json.* && git commit -m /);
+  assert.doesNotMatch(after, /git add [^\n]*\.rsc(\s|$)/, '.rsc/ is ignored: naming it would make git add fail');
+  assert.match(after, /2\. Open Claude Code in this folder/);
+  assert.match(after, /3\. Ask for a first small task/);
+});
+
+test('F10 · the printed commit command works as printed and leaves the tree clean of harness files', () => {
+  const { cwd, applied } = onboarded();
+  const command = /git add ([^\n]*?) && git commit/.exec(applied.stdout)?.[1];
+  assert.ok(command, applied.stdout);
+  git(cwd, 'add', ...command.split(' '));
+  git(cwd, 'commit', '-q', '-m', 'add the rsc harness');
+  assert.equal(git(cwd, 'status', '--porcelain'), '', 'every file the install wrote was committed');
+});
+
+test('F10 · outside git, the first step says to put the folder under git', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rsc-newcomer-'));
+  const plan = { record: { projectKind: 'operations' }, governedPaths: ['.rsc.json'], floorPaths: [] };
+  const lines = nextStepLines({ cwd, plan, targetLabels: ['Codex CLI'] });
+  assert.equal(lines.length, 4);
+  assert.match(lines[1], /git init/);
+  assert.match(lines[3], /first wiki page/);
+});
+
+test('F44 · the constitution draft line says what it is and that FTD does not need it', () => {
+  const line = constitutionPendingLine('02-DOCS/wiki/sdd/constitution.md');
+  assert.match(line, /is a draft/);
+  assert.match(line, /non-negotiable rules/);
+  assert.match(line, /Optional for everyday FTD changes/);
+  assert.match(line, /`constitution` phase before the first SDD feature/);
+});

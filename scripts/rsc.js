@@ -11,7 +11,7 @@ import {
   effectiveAgentModel, writeAgentsDetailed, readDeveloperTier, AGENT_MODEL_INHERIT, AGENT_TARGET_IDS,
 } from '../targets/agents.js';
 import { doctor } from './doctor.js';
-import { ask, say, select, pickFrom, banner, confirm, isInteractive, setPlainOutput } from './lib/ui.js';
+import { ask, say, select, pickFrom, banner, confirm, isInteractive, setPlainOutput, agentChoices } from './lib/ui.js';
 import { emojiOff } from '../targets/emoji-policy.mjs';
 import { refreshRegistry, registryStatus } from './lib/registry.js';
 import { audit, writeAuditReport, recordAuditBaseline } from './audit.js';
@@ -28,6 +28,7 @@ import {
   normalizeOnboarding, missingOnboardingFields, scanProject,
   buildOnboardingPlan, decodeGoal, encodeGoal, identifyPlan, recommendDeferredComponents,
 } from './lib/onboarding.js';
+import { ONBOARDING_REQUIRED_HINT, constitutionPendingLine, nextStepLines, planAgentLines } from './lib/onboarding-text.js';
 import { applyAcceptedOnboarding, verifyOnboarding, ensureHarnessSkeleton, harnessReadiness } from './lib/onboarding-apply.js';
 import { CONSTITUTION_PATH, constitutionIsDraft, ensureConstitutionDraft } from './lib/constitution-draft.js';
 
@@ -153,6 +154,7 @@ function onboardingRequired(raw, action = 'onboard') {
       target: 'Which assistants? (claude, codex, gemini, cursor, opencode, …)',
     },
   };
+  console.error(ONBOARDING_REQUIRED_HINT);
   console.error(`RSC_ONBOARDING_REQUIRED ${JSON.stringify(payload)}`);
   process.exitCode = 2;
 }
@@ -196,9 +198,7 @@ function renderPlan(plan, planId) {
   say(`Technical level: ${plan.record.technicalLevel}`);
   say(`Workflow: ${plan.record.workflow === 'branches' ? 'branches + pull request (the default branch is closed for the agent; it asks before each code change where it goes)' : 'straight on the default branch (no branch questions)'}`);
   say(`Emoji: ${plan.record.emoji === 'off' ? 'off (no emoji in replies, commits or rsc messages; rsc writes .rsc/.no-emoji)' : 'on (as before)'}`);
-  say('AGENT: ask the person «¿Quieres emoji en las respuestas, los commits y los mensajes de rsc? (sí | no; por defecto sí)». If their answer differs from the line above, generate the plan again with --emoji <on|off>.');
-  if (plan.record.softwareScope) say('AGENT: ask the person «¿Los cambios de código van directos a main, o con ramas y pull request?» (main | branches; branches is for long-lived, complex code). If their answer differs from the line above, generate the plan again with --workflow <answer>.');
-  say('AGENT: before accepting, read these values back to the person and check each one is what they answered.');
+  for (const line of planAgentLines(plan.record, { interactive: isInteractive() })) say(line);
   say(`Targets: ${plan.policy.targets.join(', ')}`);
   say('Selected:');
   for (const decision of plan.decisions.filter((d) => d.state === 'selected')) say(`  + ${decision.kind}/${decision.id} — ${decision.reason}`);
@@ -218,7 +218,7 @@ function renderPlan(plan, planId) {
     say('Your own skills this plan replaces:');
     for (const path of plan.replacesUserSkills) say(`  ! ${path} — already here and not put by rsc; the catalog skill of the same name takes its place, and yours is kept in .rsc/backups/`);
     say('  To keep yours, rename its folder (for example review → review-own) and generate the plan again.');
-    say('  AGENT: name each of these to the user before accepting, and ask whether to replace or rename.');
+    if (!isInteractive()) say('  AGENT: name each of these to the user before accepting, and ask whether to replace or rename.');
   }
   if (plan.evidence.parentHarness) say(`Parent harness detected at ${plan.evidence.parentHarness}; it is not inherited by this plan.`);
   // Pinned to the version that computed this plan. The id is a hash of the plan, and the plan
@@ -351,8 +351,13 @@ function emitHarnessReadiness(plan, planId) {
     say(`RSC_ONBOARDING_READY ${planId}`);
     // Listo no es «nada pendiente»: el borrador se nombra para que la cadena SDD lo complete primero.
     if ((plan.floorPaths || []).includes(CONSTITUTION_PATH) && constitutionIsDraft(process.cwd())) {
-      say(`  Pending: ${CONSTITUTION_PATH} is a draft — complete it with the \`constitution\` phase before the first SDD feature.`);
+      say(constitutionPendingLine(CONSTITUTION_PATH));
     }
+    // F10 — the READY line is for agents; a person also needs to know what to do now.
+    try {
+      const targetLabels = plan.policy.targets.map((id) => TARGETS.find((t) => t.id === id)?.label || id);
+      for (const line of nextStepLines({ cwd: process.cwd(), plan, targetLabels, emoji: !emojiOff(process.cwd()) })) say(line);
+    } catch { /* advice only: never turns a finished install into a failure */ }
     return;
   }
   say(`RSC_ONBOARDING_INCOMPLETE ${planId}`);
@@ -515,14 +520,12 @@ async function manualSelect() {
   return [...chosen];
 }
 
-// Ask which assistants to install into. The detected one is pre-labelled but
-// nothing is auto-applied — the user always confirms the set (one or many).
+// Ask which assistants to install into. The detected one starts ticked (F06, E2E 2026-12-19: it was
+// labelled but unticked, and Enter silently installing it was a guess the person could not see) —
+// the user still confirms the set, and can untick it.
 async function selectAgents() {
   const detected = detectTarget();
-  const items = TARGETS.map((t) => ({
-    id: t.id,
-    label: `${t.label}  (${t.hint})${t.id === detected ? '   ⟵ detected here' : ''}`,
-  }));
+  const items = agentChoices(TARGETS, detected);
   const chosen = await pickFrom('Which assistants do you want to install for? (space to toggle, a = all)', items);
   if (chosen === null) return null;          // esc → back to the main menu
   return chosen.length ? chosen : [detected];
@@ -604,7 +607,7 @@ function printAgentHandoff() {
     // RSC_ONBOARDING_READY, so an agent arriving through install/sync tells the user before an SDD feature.
     let draft = false;
     try { draft = constitutionIsDraft(process.cwd()); } catch { /* unreadable is not a draft */ }
-    if (draft) say(`     Tell them too: ${CONSTITUTION_PATH} is a draft — complete it with the \`constitution\` phase before the first SDD feature.`);
+    if (draft) say(`     Tell them too: ${CONSTITUTION_PATH} is a draft — the project's non-negotiable rules that ASDD checks specs against; optional for everyday FTD changes, complete it with the \`constitution\` phase before the first SDD feature.`);
     say('     Do NOT auto-start a task — wait for the user.');
   } else {
     // El otro emisor. Decía «ready» desde el wizard y desde `install` sin mirar el suelo, así que

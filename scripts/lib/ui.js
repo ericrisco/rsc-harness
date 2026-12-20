@@ -202,11 +202,23 @@ function tuiSelect(question, options) {
   });
 }
 
+/** The assistant choices for the onboarding picker: the one detected here starts ticked. */
+export function agentChoices(targets, detected) {
+  return targets.map((t) => ({
+    id: t.id,
+    label: `${t.label}  (${t.hint})${t.id === detected ? '   ⟵ detected here' : ''}`,
+    ...(t.id === detected ? { selected: true } : {}),
+  }));
+}
+
+/** Indexes of the items that start ticked in a checklist (`selected: true`). */
+export const initialSelection = (items) => items.flatMap((it, i) => (it.selected ? [i] : []));
+
 // Multi-select: ↑↓ move, space toggle, a = all, enter confirm. Viewport scrolls.
 function tuiChecklist(title, items) {
   return new Promise((resolve) => {
     const VISIBLE = Math.min(items.length, 12);
-    const sel = new Set();
+    const sel = new Set(initialSelection(items));
     let cur = 0; let top = 0;
     const paint = makePainter();
     const render = () => {
@@ -270,10 +282,13 @@ export async function pickFrom(title, items) {
   if (interactive()) return tuiChecklist(title, norm);
   // Fallback: comma-separated numbers.
   say(`\n${title}`);
-  norm.forEach((it, i) => say(`  ${String(i + 1).padStart(2)}) ${it.label}`));
-  say('   Comma-separated numbers (e.g. 1,3,4), "all", or Enter for none.');
+  norm.forEach((it, i) => say(`  ${String(i + 1).padStart(2)}) ${it.selected ? '[x] ' : ''}${it.label}`));
+  const preset = initialSelection(norm);
+  say(preset.length
+    ? `   Comma-separated numbers (e.g. 1,3,4), "all", or Enter for the ticked one${preset.length > 1 ? 's' : ''} (${preset.map((i) => i + 1).join(',')}).`
+    : '   Comma-separated numbers (e.g. 1,3,4), "all", or Enter for none.');
   const a = (await ask('> ')).trim();
-  if (!a) return [];
+  if (!a) return preset.map((i) => norm[i].id);
   if (/^(all|todo|todas)$/i.test(a)) return norm.map((it) => it.id);
   return [...new Set(
     a.split(',').map((s) => parseInt(s.trim(), 10)).filter((x) => x >= 1 && x <= norm.length).map((x) => norm[x - 1].id),
