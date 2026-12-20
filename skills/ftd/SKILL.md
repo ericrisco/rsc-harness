@@ -30,6 +30,11 @@ This lane applies it: ordinary authorised change does not go through the whole c
 One per feature, in the workspace wiki under `02-DOCS/wiki/ftd/<slug>.md`. **Never inside the code
 repository**: whoever clones it should get code, not somebody else's notes in progress.
 
+That rule is for a workspace that contains code repositories (projects under a container with its own
+`02-DOCS/`). A single repository with no container — `.rsc.json` and `02-DOCS/` at the root of the code
+repo — has its wiki in that repo, so the feature document goes in that repo's `02-DOCS/wiki/ftd/`
+and is committed with the change. That is expected, not a violation.
+
 It is written **before the first change**, not after, and it holds exactly this:
 
 ```markdown
@@ -110,7 +115,7 @@ contradicted decision) — never because the work turned out to be big.
 | --- | --- |
 | Skip the document because the change is small | The document is what survives an interruption. Write it, keep it short. |
 | Check a task off because you believe it works | Observed proof or it is not done (P10). Record the check you could not run. |
-| Write the document into the code repository | It belongs in `02-DOCS`. A clone should get code, not notes. |
+| Write the document into a code repository inside a workspace | It belongs in the workspace's `02-DOCS`. A clone should get code, not notes. A single repo's own `02-DOCS/` is the right place. |
 | Open a worktree "to be safe" | That is the chain's ceremony arriving through the back door (P7). |
 | Escalate to `asdd` because the change is large | Size never selects it. Only unresolved ambiguity, tier 2, or a contradicted decision. |
 | Skip the reviewer because the change looks safe | `rsc risk` decides, not the feeling. Tier ≥ 1 gets one. |
