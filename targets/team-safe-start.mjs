@@ -155,10 +155,23 @@ ACTION: tell the person in a few lines, once, before their request, in their lan
 `,
 };
 
+/**
+ * Whether there is anybody to be team-safe with: a remote, or commits by more than one author. The
+ * banner talks about closed branches, worktrees for other sessions, `rsc/knowledge` and pull requests;
+ * to one person with no remote it is noise (E2E 2026-12-19, F15: a solo, local, small project got it
+ * on its first session). Not marked as said when it stays quiet, so it comes once the team does.
+ */
+export function hasTeamOrRemote(root) {
+  if (git(root, ['remote'])) return true;
+  const authors = git(root, ['log', '-n', '200', '--format=%ae']);
+  return new Set(String(authors || '').split('\n').filter(Boolean)).size > 1;
+}
+
 export function teamSafeAnnouncement(root, env = process.env) {
   try {
     const mark = join(root, '.rsc', MARK);
     if (existsSync(mark)) return '';
+    if (!hasTeamOrRemote(root)) return '';
     mkdirSync(join(root, '.rsc'), { recursive: true });
     writeFileSync(mark, `${new Date().toISOString()}\n`);
     return ANNOUNCEMENT[announcementLanguage(root, env)];

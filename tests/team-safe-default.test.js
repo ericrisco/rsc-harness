@@ -314,7 +314,7 @@ test('tsd37 · the rescue runs once: a commit the person makes on main later is 
 
 test('tsd35 · the 3.0 announcement is said once per project and machine, with every way to turn it off', async () => {
   const { teamSafeAnnouncement } = await import('../targets/team-safe-start.mjs');
-  const r = repo();
+  const r = repo(); withRemote(r);
   write(r, '02-DOCS/wiki/harness/user-profile.md', '---\ntechnical_level: technical\nlanguage: es\n---\n# Perfil\n');
   const first = teamSafeAnnouncement(r, {});
   for (const off of ['desbloquea main', 'no uses worktrees', 'pedir el otro', 'rsc knowledge-sync off']) assert.match(first, new RegExp(off));
@@ -325,17 +325,31 @@ test('tsd35 · the 3.0 announcement is said once per project and machine, with e
 // profile's `language:` field, then the locale, and is English when neither says.
 test('tsd35b · the 3.0 announcement is English unless the profile or the locale says otherwise', async () => {
   const { teamSafeAnnouncement } = await import('../targets/team-safe-start.mjs');
-  const english = teamSafeAnnouncement(repo(), {});
+  const team = () => { const r = repo(); withRemote(r); return r; };
+  const english = teamSafeAnnouncement(team(), {});
   assert.match(english, /rsc 3\.0 · team-safe by default/);
   for (const off of ['unlock main', 'rsc isolation off', 'ask for the other', 'rsc knowledge-sync off']) assert.match(english, new RegExp(off));
   assert.doesNotMatch(english, /díselo|desbloquea/);
 
-  assert.match(teamSafeAnnouncement(repo(), { LANG: 'es_ES.UTF-8' }), /equipo seguro por defecto/, 'Spanish locale');
-  assert.match(teamSafeAnnouncement(repo(), { LANG: 'C.UTF-8' }), /team-safe by default/, 'neutral locale → English');
+  assert.match(teamSafeAnnouncement(team(), { LANG: 'es_ES.UTF-8' }), /equipo seguro por defecto/, 'Spanish locale');
+  assert.match(teamSafeAnnouncement(team(), { LANG: 'C.UTF-8' }), /team-safe by default/, 'neutral locale → English');
 
-  const profiled = repo();
+  const profiled = team();
   write(profiled, '02-DOCS/wiki/harness/user-profile.md', '---\nlanguage: English\n---\n');
   assert.match(teamSafeAnnouncement(profiled, { LANG: 'es_ES.UTF-8' }), /team-safe by default/, 'the profile wins over the locale');
+});
+
+// E2E 2026-12-19 (F15): a solo, local, small project got the whole team banner — closed branches,
+// worktrees, rsc/knowledge, pull requests — on its first session. It waits for a remote or a teammate.
+test('tsd35c · one person with no remote gets no team banner, and gets it once a remote or a teammate appears', async () => {
+  const { teamSafeAnnouncement } = await import('../targets/team-safe-start.mjs');
+  const solo = repo();
+  assert.equal(teamSafeAnnouncement(solo, {}), '', 'solo and local: nothing to be team-safe with');
+  assert.equal(teamSafeAnnouncement(solo, {}), '');
+  withRemote(solo);
+  assert.match(teamSafeAnnouncement(solo, {}), /team-safe by default/, 'a remote: said, once');
+  assert.equal(teamSafeAnnouncement(solo, {}), '');
+  assert.match(teamSafeAnnouncement(repo({ authors: ['Eric', 'Laia'] }), {}), /team-safe by default/, 'two authors: a team');
 });
 
 // ------------------------------------------------------------------ the switches a person asks for
