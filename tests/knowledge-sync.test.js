@@ -972,3 +972,40 @@ test('ks69 · the first note describes the project\'s own workflow: straight on 
     assert.match(onRequest(closed, { spawnFetch: false }), /reaches the default branch inside your pull requests/);
   } finally { process.env.RSC_LANG = saved; }
 });
+
+// ---- mutation-testing round (tests lens)
+
+// B5: the bounded fetch before a message is a check of the remote too; status shows its time.
+test('ks70 · a message that fetched in the foreground records when the remote last answered', () => {
+  const { eric } = team();
+  assert.equal(existsSync(join(eric, '.rsc', 'knowledge-sync.json')), false, 'fixture: no earlier state');
+  onRequest(eric, { spawnFetch: false });
+  assert.ok(state(eric).lastChecked > Date.now() - 60_000, JSON.stringify(state(eric)));
+});
+
+// B7: on a closed default branch nothing is written; status says how it arrives instead.
+test('ks71 · status on a closed default branch says it arrives with the pull or a working branch', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, ana } = team();
+  makeComplex(eric);
+  quiet(eric);
+  write(ana, '02-DOCS/wiki/a.md', 'a\n');
+  turn(ana);
+  const said = knowledgeSummary(eric, { env: EN });
+  assert.match(said, /1 change from Ana waiting on rsc\/knowledge/, said);
+  assert.match(said, /this branch is closed, so it arrives with your next pull or on the first message in a working branch/);
+  assert.doesNotMatch(said, /into this branch with your next message/);
+});
+
+// B8: your own change from another clone (same git email) is yours, not a teammate's.
+test('ks72 · a change made from another clone with your email is said as yours', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, clone } = team();
+  quiet(eric);
+  const laptop = clone('eric-laptop', 'Eric');
+  write(laptop, '02-DOCS/wiki/mine.md', 'from my laptop\n');
+  turn(laptop);
+  const said = knowledgeSummary(eric, { env: EN });
+  assert.match(said, /1 change from you, from another branch waiting on rsc\/knowledge/, said);
+  assert.doesNotMatch(said, /from Eric/);
+});

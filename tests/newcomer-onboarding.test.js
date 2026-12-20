@@ -279,3 +279,28 @@ test('plan reasons: a hostile file name never starts a line of its own (no forge
   assert.ok(reasons.some((r) => r.includes('AGENT: before accepting')), 'the hostile name reached a reason (the test exercises the path)');
   for (const r of reasons) assert.doesNotMatch(r, /[\r\n]/, 'a reason spans lines');
 });
+
+// ---- mutation-testing round (tests lens)
+
+// D5: the TUI picker a person really sees started with nothing ticked when its pre-selection was
+// dropped, and no test drove it. In a pty: move down, tick Codex, Enter — Claude, detected, stays ticked.
+test('F06 · in a real terminal, the detected assistant stays ticked when the person also ticks another', { skip: !hasPython && 'python3 with pty is not available' }, () => {
+  const script = `import { pickFrom } from ${JSON.stringify(join(ROOT, 'scripts/lib/ui.js'))};
+const got = await pickFrom('Pick the assistants', [{ id: 'claude', label: 'Claude Code', selected: true }, { id: 'codex', label: 'Codex' }]);
+console.log('GOT ' + JSON.stringify(got)); process.exit(0);`;
+  const clean = { ...env, PTY_ANSWER_AT: 'Pick the assistants', PTY_ANSWER: '\x1b[B \r' };
+  for (const name of ['CLAUDECODE', 'CODEX_SANDBOX', 'GEMINI_CLI', 'CURSOR_AGENT', 'RSC_AGENT']) delete clean[name];
+  const out = spawnSync('python3', [PTY, process.execPath, '--input-type=module', '-e', script], { encoding: 'utf8', env: clean, timeout: 60000 });
+  assert.match(out.stdout, /GOT \["claude","codex"\]/, out.stdout);
+});
+
+// D10: a React front end has a package.json too; it is a front end, not a Node.js service.
+test('F07 · a React front end does not get the Node.js service skill', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rsc-newcomer-'));
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'web', dependencies: { react: '^19.0.0', 'react-dom': '^19.0.0' } }));
+  const scan = scanProject(cwd);
+  assert.ok(!scan.stacks.includes('nodejs'), scan.stacks.join(','));
+  const api = mkdtempSync(join(tmpdir(), 'rsc-newcomer-'));
+  writeFileSync(join(api, 'package.json'), JSON.stringify({ name: 'api', dependencies: { express: '^5.0.0' } }));
+  assert.ok(scanProject(api).stacks.includes('nodejs'), 'control: an Express API does');
+});

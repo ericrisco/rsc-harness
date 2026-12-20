@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from './helpers/scratch.js';
 import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -88,4 +88,17 @@ test('every reason healthy can be false has a cause line with a command', () => 
     // Review round 2: it printed «run `npx @ericrisco/Create .rsc/.no-ftd-nudge`».
     'The team turned off ftd-nudge in .rsc.json and it is still on here: create the file `.rsc/.no-ftd-nudge`.',
   ]);
+});
+
+// E3 (mutation-testing round): a skill installed in two places counts as installed only when every copy
+// is there — one copy gone is a skill missing for the assistant that reads it.
+test('a skill with one of its two copies gone counts as missing: N-1 of N', { timeout: 300000 }, () => {
+  const cwd = onboarded();
+  const statePath = join(cwd, '.claude', 'skills', '.rsc-state.json');
+  const state = JSON.parse(readFileSync(statePath, 'utf8'));
+  const total = Object.keys(state.skills).length;
+  state.skills.ftd.files.push(join(cwd, '.claude', 'skills-mirror', 'ftd'));
+  writeFileSync(statePath, JSON.stringify(state, null, 2));
+  const out = run(cwd, ['doctor']).stdout;
+  assert.match(out, new RegExp(`\\(${total - 1} of ${total} installed, always in context\\)`), out);
 });
