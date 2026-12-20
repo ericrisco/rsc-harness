@@ -49,6 +49,10 @@ test('a deleted skill: unhealthy, then one line naming it and the command that b
   assert.match(pinned, /^\d+\.\d+\.\d+/);
   assert.equal(lines[1], `  - skill ftd is missing → run \`npx @ericrisco/rsc@${pinned} sync\``);
   assert.doesNotMatch(out.stdout, /"healthy":/);
+  // R3-N02: the budget said «35 installed» with ftd gone. It counts what is on disk against what is expected.
+  const budget = /Skill descriptions: .*\((\d+) of (\d+) installed, always in context\)/.exec(out.stdout);
+  assert.ok(budget, out.stdout);
+  assert.equal(Number(budget[1]), Number(budget[2]) - 1, 'one skill missing');
   // And the command it names is the one that works.
   run(cwd, ['sync']);
   assert.match(run(cwd, ['doctor']).stdout, /^Harness health: healthy$/m);

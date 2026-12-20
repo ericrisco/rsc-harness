@@ -659,7 +659,9 @@ function printContextBudget(b) {
     say(`  Per session start : ${kb(b.sessionStartBytes)}   (always-on body, per wired scope; one-time and conditional banners not counted)`);
     say(`  Per user turn     : ${kb(b.perTurnBytes)}`);
   }
-  say(`  Skill descriptions: ${kb(b.descriptionsBytes)}   (${b.installedSkills} installed, always in context)`);
+  const count = b.presentSkills === undefined || b.presentSkills === b.installedSkills
+    ? `${b.installedSkills}` : `${b.presentSkills} of ${b.installedSkills}`;
+  say(`  Skill descriptions: ${kb(b.descriptionsBytes)}   (${count} installed, always in context)`);
   if (b.topContributors.bodies.length) {
     const top = b.topContributors.bodies.map((t) => `${t.id} ${kb(t.bytes)}`).join(' · ');
     say(`  Heaviest bodies   : ${top}`);

@@ -737,6 +737,13 @@ export function contextBudget({ target, home = homedir(), cwd = process.cwd() } 
     perTurnBytes: wired.reduce((s, k) => s + k.perTurnBytes, 0),
     descriptionsBytes,
     installedSkills: installed.length,
+    // R3-N02: what the state file lists is what is expected; what has a SKILL.md on disk is what is
+    // installed. «35 installed» with one deleted read as healthy.
+    // The assistant-facing copies (`files`, e.g. .claude/skills/<id>) count, not the shared base.
+    presentSkills: installed.filter((id) => {
+      const files = state.skills[id]?.files?.length ? state.skills[id].files : [paths.skillDir(id)];
+      return files.every((f) => existsSync(join(f, 'SKILL.md')));
+    }).length,
     topContributors: {
       bodies: [...perSkill].sort(byBytes).slice(0, 5).map(({ id, bytes }) => ({ id, bytes })),
       descriptions: [...perSkill]
