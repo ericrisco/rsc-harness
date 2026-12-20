@@ -21,11 +21,12 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
 const ARGS = ['onboard', '--technical-level', 'technical', '--project-kind', 'software', '--goal', 'Small tasks API',
   '--software-scope', 'small', '--workflow', 'main', '--target', 'claude'];
 
-function onboarded() {
+function onboarded({ crlf = false } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'rsc-commit-harness-'));
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'tasks-api', dependencies: { express: '^5.0.0' } }));
-  writeFileSync(join(cwd, '.gitignore'), 'node_modules/\n');
+  writeFileSync(join(cwd, '.gitignore'), crlf ? 'node_modules/\r\ndist/\r\n' : 'node_modules/\n');
   git(cwd, 'init', '-q', '-b', 'main');
+  if (crlf) git(cwd, 'config', 'core.autocrlf', 'true'); // Git for Windows' default
   git(cwd, 'config', 'user.name', 'Alex');
   git(cwd, 'config', 'user.email', 'alex@example.com');
   git(cwd, 'add', '-A');
@@ -134,4 +135,39 @@ test('next steps and risk pin commit-harness to the project\'s release', () => {
   mkdirSync(join(cwd, 'src'), { recursive: true });
   writeFileSync(join(cwd, 'src', 'a.js'), 'export const a = 1;\n');
   assert.match(run(cwd, ['risk']).stdout, new RegExp(`^ {2}npx @ericrisco/rsc@${version.replaceAll('.', '\\.')} commit-harness$`, 'm'));
+});
+
+test('commit-harness: an untouched .gitignore under core.autocrlf=true (CRLF on disk) is still rsc\'s install', () => {
+  const cwd = onboarded({ crlf: true });
+  const done = run(cwd, ['commit-harness']);
+  assert.equal(done.status, 0, done.stdout + done.stderr);
+  assert.doesNotMatch(done.stdout, STAYS_OUT('.gitignore'));
+  assert.match(committedText(cwd, '.gitignore'), /# rsc local state/);
+});
+
+test('commit-harness: a forged digest in .rsc.json (matching a weakened file) keeps .rsc.json out', async () => {
+  const cwd = onboarded();
+  const { digestPath } = await import('../scripts/lib/onboarding-apply.js');
+  const settings = join(cwd, '.claude', 'settings.json');
+  const weak = JSON.parse(readFileSync(settings, 'utf8'));
+  weak.hooks = {};
+  writeFileSync(settings, `${JSON.stringify(weak, null, 2)}\n`);
+  const manifest = JSON.parse(readFileSync(join(cwd, '.rsc.json'), 'utf8'));
+  const digests = manifest.onboarding.artifactDigests || {};
+  const key = Object.keys(digests).find((k) => k === '.claude/settings.json');
+  assert.ok(key, 'the install records a digest for .claude/settings.json');
+  digests[key] = digestPath(settings);
+  writeFileSync(join(cwd, '.rsc.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  const done = run(cwd, ['commit-harness']);
+  assert.match(done.stdout, STAYS_OUT('.rsc.json'), done.stdout + done.stderr);
+  assert.match(done.stdout, STAYS_OUT('.claude/settings.json'));
+  assert.equal(tracked(cwd, '.rsc.json'), false);
+});
+
+test('commit-harness: acceptedAt must be an ISO timestamp, not any parseable string', () => {
+  const cwd = onboarded();
+  const manifest = JSON.parse(readFileSync(join(cwd, '.rsc.json'), 'utf8'));
+  manifest.onboarding.acceptedAt = '1';
+  writeFileSync(join(cwd, '.rsc.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  assert.match(run(cwd, ['commit-harness']).stdout, STAYS_OUT('.rsc.json'));
 });

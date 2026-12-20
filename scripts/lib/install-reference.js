@@ -15,6 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { digestPath } from './onboarding-apply.js';
 
 const git = (root, args) => spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', windowsHide: true });
 
@@ -49,7 +50,7 @@ const sameFile = (a, b) => {
  * The key sets of the last two must match the reference exactly; only the values are volatile.
  */
 const VOLATILE = {
-  'onboarding.acceptedAt': (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)),
+  'onboarding.acceptedAt': (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(v),
   'onboarding.provenance.paths': (v) => v === 'installed' || v === 'preexisting',
   'onboarding.artifactDigests': (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v),
 };
@@ -73,9 +74,31 @@ function normalizedManifest(text) {
   return JSON.stringify(m);
 }
 
+/**
+ * A digest may differ from the reference's only for a file whose own content passes verification
+ * (byte-equal to the reference, or its VERIFY rule, e.g. a .gitignore with the person's lines before
+ * rsc's block) and only when it is that file's digest as it is now: a forged digest never passes.
+ */
+function digestsVerified(root, dir) {
+  const mine = JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8'))?.onboarding?.artifactDigests || {};
+  const ref = JSON.parse(readFileSync(join(dir, '.rsc.json'), 'utf8'))?.onboarding?.artifactDigests || {};
+  for (const [k, v] of Object.entries(mine)) {
+    if (v === ref[k]) continue;
+    const rel = k.replace(/\/$/, '');
+    // Machine-local state git ignores (e.g. .claude/skills/.rsc-state.json, absolute paths) never
+    // travels in a commit; each clone writes its own, so its digest says nothing to verify.
+    if (git(root, ['check-ignore', '-q', '--', rel]).status === 0) continue;
+    const verified = VERIFY[rel] ? VERIFY[rel](root, dir) : sameFile(join(root, rel), join(dir, rel));
+    if (!verified || v !== digestPath(join(root, rel))) return false;
+  }
+  return true;
+}
+
+
 /** `.rsc.json`: equal to the reference's but for the volatile fields. */
 function manifestVerified(root, dir) {
   try {
+    if (!digestsVerified(root, dir)) return false;
     const mine = normalizedManifest(readFileSync(join(root, '.rsc.json'), 'utf8'));
     return mine !== null && mine === normalizedManifest(readFileSync(join(dir, '.rsc.json'), 'utf8'));
   } catch { return false; }
@@ -87,8 +110,10 @@ function gitignoreVerified(root, dir) {
     const block = readFileSync(join(dir, '.gitignore'), 'utf8');
     if (!block.startsWith('# rsc local state')) return false;
     const head = git(root, ['show', 'HEAD:.gitignore']);
-    const before = head.status === 0 ? head.stdout : '';
-    const now = readFileSync(join(root, '.gitignore'), 'utf8');
+    // Line endings as git stores them: core.autocrlf=true (Git for Windows) shows CRLF on disk.
+    const lf = (t) => t.replace(/\r\n/g, '\n');
+    const before = lf(head.status === 0 ? head.stdout : '');
+    const now = lf(readFileSync(join(root, '.gitignore'), 'utf8'));
     if (!now.startsWith(before)) return false; // a line of the person's was changed or removed
     return now.slice(before.length).replace(/^\n{1,2}/, '') === block;
   } catch { return false; }
