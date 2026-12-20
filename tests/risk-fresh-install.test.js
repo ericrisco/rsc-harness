@@ -53,7 +53,7 @@ function onboarded() {
 }
 
 const installed = (stdout) => stdout.split('\n').filter((l) => l.endsWith('(rsc install)')).map((l) => l.trim().split(/\s+/)[1]);
-const STAYS_OUT = (file) => new RegExp(`^ *${file.replaceAll('.', '\\.')} differs from what rsc installed — it is your change and stays out of this commit\\.$`, 'm');
+const STAYS_OUT = (file) => new RegExp(`^ *${file.replaceAll('.', '\\.')} differs from what rsc installed — it is your change and stays out of this commit\\.`, 'm');
 
 test('F12 · the first rsc risk names the uncommitted harness as the cause of tier 2, and the change alone', () => {
   const { cwd } = onboarded();
@@ -75,7 +75,7 @@ test('F12 · the first rsc risk names the uncommitted harness as the cause of ti
   assert.equal(json.uncommittedHarness.tierWithout, 1);
 
   // N04 / R2-N01: risk repeats the same short command as the next steps; it commits rsc's files only.
-  assert.match(out.stdout, /^ {2}npx @ericrisco\/rsc commit-harness$/m);
+  assert.match(out.stdout, /^ {2}npx @ericrisco\/rsc@\d+\.\d+\.\d+\S* commit-harness$/m);
   assert.doesNotMatch(json.uncommittedHarness.gitCommand, /ftd\/post-tasks\.md|src\/app\.ts/);
   assert.equal(run(cwd, ['commit-harness']).status, 0);
   assert.match(git(cwd, 'status', '--porcelain'), /\?\? 02-DOCS\/wiki\/ftd\//, 'the feature document is still the person\'s to commit');

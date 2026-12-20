@@ -31,23 +31,94 @@ const sameFile = (a, b) => {
   } catch { return false; }
 };
 
+// ---- verification of the files that are never byte-for-byte the reference -----------------------
+// Review round 3 (should-fix): `.rsc.json`, `.gitignore` and anything under `02-DOCS/wiki/harness/`
+// went in the harness commit whenever their tier was below 2 — guards switched off in `.rsc.json`,
+// `!.env` in `.gitignore`, a `curl | sh` script beside the harness documents. There is no tier-based
+// exception any more: a file goes in only if it is verified as what this package installs.
+//   - harness documents: byte-for-byte, like every other file (the reference writes them identically);
+//   - `.rsc.json`: equal to the reference's after normalising ONLY the volatile fields listed below;
+//   - `.gitignore`: what HEAD had (or nothing, when new), plus exactly rsc's block and nothing else.
+
 /**
- * Files rsc writes that can never match a reference byte for byte — the decision record, rsc's line
- * in the project's .gitignore, the harness documents (profile, installation plan) — and may still go
- * in the harness commit, but only while no risk class puts them at tier 2 (`commitSet`).
+ * The fields of `.rsc.json` that differ between two honest installs of the same answers, and the only
+ * shape each may have. Everything else must be equal to the reference, key for key.
+ *   onboarding.acceptedAt            — when the plan was accepted (ISO timestamp)
+ *   onboarding.provenance.paths.<p>  — whether <p> existed before the install, a fact of the project
+ *   onboarding.artifactDigests.<p>   — sha256 of the file as written (a project's .gitignore, state files)
+ * The key sets of the last two must match the reference exactly; only the values are volatile.
  */
-const UNVERIFIABLE = (p) => p === '.rsc.json' || p === '.gitignore' || /^02-DOCS\/wiki\/harness\/[^/]+$/.test(p);
+const VOLATILE = {
+  'onboarding.acceptedAt': (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v)),
+  'onboarding.provenance.paths': (v) => v === 'installed' || v === 'preexisting',
+  'onboarding.artifactDigests': (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v),
+};
+
+function normalizedManifest(text) {
+  const m = JSON.parse(text);
+  const o = m?.onboarding;
+  if (!o || typeof o !== 'object') return null;
+  if (!VOLATILE['onboarding.acceptedAt'](o.acceptedAt)) return null;
+  o.acceptedAt = '<volatile>';
+  for (const [key, field] of [['provenance', 'paths'], ['artifactDigests', null]]) {
+    const map = field ? o[key]?.[field] : o[key];
+    if (map === undefined) continue;
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+    const ok = VOLATILE[field ? `onboarding.${key}.${field}` : `onboarding.${key}`];
+    for (const k of Object.keys(map)) {
+      if (!ok(map[k])) return null;
+      map[k] = '<volatile>';
+    }
+  }
+  return JSON.stringify(m);
+}
+
+/** `.rsc.json`: equal to the reference's but for the volatile fields. */
+function manifestVerified(root, dir) {
+  try {
+    const mine = normalizedManifest(readFileSync(join(root, '.rsc.json'), 'utf8'));
+    return mine !== null && mine === normalizedManifest(readFileSync(join(dir, '.rsc.json'), 'utf8'));
+  } catch { return false; }
+}
+
+/** `.gitignore`: HEAD's content (or none) followed by exactly the block the reference install wrote. */
+function gitignoreVerified(root, dir) {
+  try {
+    const block = readFileSync(join(dir, '.gitignore'), 'utf8');
+    if (!block.startsWith('# rsc local state')) return false;
+    const head = git(root, ['show', 'HEAD:.gitignore']);
+    const before = head.status === 0 ? head.stdout : '';
+    const now = readFileSync(join(root, '.gitignore'), 'utf8');
+    if (!now.startsWith(before)) return false; // a line of the person's was changed or removed
+    return now.slice(before.length).replace(/^\n{1,2}/, '') === block;
+  } catch { return false; }
+}
+
+const VERIFY = {
+  '.rsc.json': manifestVerified,
+  '.gitignore': gitignoreVerified,
+};
 
 /** Build this package's own install for the recorded answers in a throwaway dir; `use(dir, plan)`. */
 async function withReference(root, use) {
+  let recorded;
+  try { recorded = JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8'))?.onboarding?.plan; }
+  catch { return { ok: false, reason: 'no-record' }; }
+  const record = recorded?.record;
+  if (!record) return { ok: false, reason: 'no-record' };
   let dir = null;
   try {
-    const record = JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8'))?.onboarding?.plan?.record;
-    if (!record) return null;
     const O = await import('./onboarding.js');
     const A = await import('./onboarding-apply.js');
     const { applyInstall } = await import('../install-apply.js');
-    const plan = O.buildOnboardingPlan(O.normalizeOnboarding(record), O.scanProject(root));
+    // The evidence the plan was accepted with, not a scan of today's tree: the person's later work
+    // (a new document, a new file) changes the scan, and with it the plan id written into
+    // .rsc.json and the harness documents. Same trust as the answers: it only chooses among what the
+    // package installs. The scan's `root` (not enumerable, so never recorded) is this project's.
+    const evidence = recorded.evidence && typeof recorded.evidence === 'object'
+      ? Object.defineProperty({ ...recorded.evidence }, 'root', { value: root, enumerable: false })
+      : O.scanProject(root);
+    const plan = O.buildOnboardingPlan(O.normalizeOnboarding(record), evidence);
     dir = mkdtempSync(join(tmpdir(), 'rsc-install-reference-'));
     if (existsSync(join(root, '.git'))) git(dir, ['init', '-q']);
     await A.applyAcceptedOnboarding({
@@ -57,49 +128,75 @@ async function withReference(root, use) {
     });
     A.ensureHarnessSkeleton(dir);
     return await use(dir, plan);
-  } catch {
-    return null;
+  } catch (e) {
+    return { ok: false, reason: 'reference-failed', detail: String(e?.message || e).split('\n')[0].slice(0, 160) };
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
 }
 
+/** The tier `rsc risk` gives a change to this file: its path and its whole content. */
+async function tierOf(root, file) {
+  const S = await import('../../targets/sello.mjs');
+  let text = '';
+  try { text = readFileSync(join(root, file), 'utf8'); } catch { /* deleted: its name alone */ }
+  let cfg = null;
+  try { cfg = S.readEffectiveConfig(root); } catch { /* defaults */ }
+  return S.classifyChange([file], { [file]: text }, cfg).tier;
+}
+
 /**
  * What «commit the harness» may commit, for `rsc commit-harness`, `rsc risk` and the onboarding's next
- * steps (review round 2: the command used to take every changed path the plan owns, so a weakened
- * `.claude/settings.json` rode along in «add the rsc harness» and no later `rsc risk` saw it again).
- *   install  — changed files byte-for-byte what this package installs;
- *   written  — changed UNVERIFIABLE files that no risk class puts at tier 2;
- *   excluded — every other changed file the install owns: the person's change, named and left out.
- * Null on any doubt (no record, not a repo, the reference failed): then nothing is offered.
+ * steps. Strict allow-by-verification (review round 3):
+ *   install  — changed files verified as what this package installs (`VERIFY`, else byte-for-byte);
+ *   excluded — every other changed file the install owns, or any changed file under the harness
+ *              folders: `{ file, tier }`, named and left out, with the tier `rsc risk` will give it.
+ * `{ ok: false, reason }` when it cannot answer: 'not-a-repo', 'already-committed' (.rsc.json is in
+ * HEAD: later edits are ordinary changes for `rsc risk`), 'no-record', 'reference-failed'.
  */
 export async function commitSet(root) {
+  const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  if (status.status !== 0) return { ok: false, reason: 'not-a-repo' };
+  if (!harnessUncommitted(root)) return { ok: false, reason: existsSync(join(root, '.rsc.json')) ? 'already-committed' : 'no-record' };
   return withReference(root, async (dir, plan) => {
-    const { harnessCommitFiles } = await import('./onboarding-text.js');
-    const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
-    if (status.status !== 0) return null;
-    const changed = new Set(String(status.stdout || '').split('\0').filter(Boolean).map((e) => e.slice(3)));
-    const owned = [...new Set([...harnessCommitFiles(root, plan), ...[...changed].filter(UNVERIFIABLE)])].sort();
-    const { classifyChange } = await import('../../targets/sello.mjs');
-    const tierOf = (p) => {
-      let text = '';
-      try { text = readFileSync(join(root, p), 'utf8'); } catch { /* deleted: its name alone */ }
-      return classifyChange([p], { [p]: text }).tier;
-    };
+    const { harnessCommitFiles, porcelainFiles } = await import('./onboarding-text.js');
+    const changed = porcelainFiles(status.stdout);
+    const harnessDoc = (p) => p.startsWith('02-DOCS/wiki/harness/');
+    const candidates = [...new Set([
+      ...harnessCommitFiles(root, plan),
+      ...changed.filter((p) => p === '.rsc.json' || p === '.gitignore' || harnessDoc(p)),
+    ])].sort();
     const install = [];
-    const written = [];
     const excluded = [];
-    for (const p of owned) {
-      if (sameFile(join(root, p), join(dir, p))) install.push(p);
-      else if (UNVERIFIABLE(p) && tierOf(p) < 2) written.push(p);
-      else excluded.push(p);
+    for (const p of candidates) {
+      const verified = VERIFY[p] ? VERIFY[p](root, dir) : sameFile(join(root, p), join(dir, p));
+      if (verified) install.push(p);
+      else excluded.push({ file: p, tier: await tierOf(root, p) });
     }
-    return { install, written, excluded, files: [...install, ...written].sort() };
+    return { ok: true, install, excluded, files: install };
   });
 }
 
-/** The line said for each file left out of the harness commit. */
-export const staysOutLine = (file) => `${file} differs from what rsc installed — it is your change and stays out of this commit.`;
+const TIER_SAYS = {
+  0: 'tier 0: no review needed',
+  1: 'tier 1: one reviewer reads it',
+  2: "tier 2: it needs a person's approval",
+};
+
+/**
+ * The line said for each file left out of the harness commit (R3-N01: with what to do next, and the
+ * tier `rsc risk` will really give it — the same classifier, the same file).
+ */
+export const staysOutLine = ({ file, tier }) => `${file} differs from what rsc installed — it is your change and stays out of this commit. ` +
+  `Commit it on its own afterwards; \`rsc risk\` will review it (a change to ${file} is ${TIER_SAYS[tier] || `tier ${tier}`}).`;
+
+/** Why `commit-harness` cannot answer, said as what to do. */
+export const COMMIT_SET_REFUSAL = {
+  'not-a-repo': 'Not a git repository: put this folder under git (`git init`) first.',
+  'already-committed': 'Nothing to commit here: the harness is already committed; commit your changes normally so `rsc risk` reviews them.',
+  'no-record': 'Nothing to commit: no rsc onboarding is recorded in .rsc.json here, so there is no harness to tell apart.',
+  'reference-failed': "Nothing committed: I could not rebuild rsc's reference install for this project, so no file can be verified as rsc's.",
+};
 
 /**
  * `files`: the subset of `paths` (repo-relative) that are byte-identical to what this package's
@@ -111,6 +208,6 @@ export async function verifiedInstallFiles(root, paths) {
   const none = { files: [], commitFiles: [], excluded: [] };
   if (!harnessUncommitted(root) || !paths.length) return none;
   const set = await commitSet(root);
-  if (!set) return none;
+  if (!set.ok) return none;
   return { files: paths.filter((p) => set.install.includes(p)), commitFiles: set.files, excluded: set.excluded };
 }

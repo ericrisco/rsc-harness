@@ -39,15 +39,29 @@ export function harnessCommitFiles(cwd, plan) {
   const owned = [...new Set([...(plan.governedPaths || []), ...SCAFFOLD].map(String))];
   const out = git(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
   if (out.status !== 0) return [];
-  const entries = String(out.stdout || '').split('\0').filter(Boolean);
+  return porcelainFiles(out.stdout).filter((f) => owned.some((o) => (o.endsWith('/') ? f.startsWith(o) : f === o))).sort();
+}
+
+/**
+ * The paths in `git status --porcelain=v1 -z`, each once. A rename or copy entry (`R`/`C` in either
+ * column) is followed by its old name as a separate field: that field is skipped, never read as a file.
+ */
+export function porcelainFiles(stdout) {
+  const entries = String(stdout || '').split('\0').filter(Boolean);
   const files = [];
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
-    if (e[0] === 'R' || e[0] === 'C') i++; // the old name of a rename follows
+    if (/[RC]/.test(e.slice(0, 2))) i++; // the old name follows
     files.push(e.slice(3));
   }
-  return [...new Set(files)].filter((f) => owned.some((o) => (o.endsWith('/') ? f.startsWith(o) : f === o))).sort();
+  return [...new Set(files)];
 }
+
+/**
+ * R3-N03: `npx @ericrisco/rsc@<catalogVersion> commit-harness`, pinned like doctor's fix commands to the
+ * release this project declares, so the reference install it verifies against is that release's.
+ */
+export const commitHarnessCommand = (version) => `npx @ericrisco/rsc${/^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(String(version || '')) ? `@${version}` : ''} commit-harness`;
 
 /** The one command that commits exactly these files, quoted for a POSIX shell when needed. */
 export function harnessCommitCommand(files, { emoji = true } = {}) {
@@ -60,7 +74,7 @@ export function harnessCommitCommand(files, { emoji = true } = {}) {
  * commit: until the harness files are committed, `rsc risk` counts them as part of the first change
  * (tier 2, «harness» and «secrets»), and teammates or new clones get none of it.
  */
-export function nextStepLines({ cwd, plan, targetLabels }) {
+export function nextStepLines({ cwd, plan, targetLabels, version = null }) {
   const software = ['software', 'mixed'].includes(plan.record?.projectKind);
   const repo = git(cwd, ['rev-parse', '--show-toplevel']).status === 0;
   // R2-N01: one short command. `rsc commit-harness` decides at run time what goes in (the files
@@ -70,7 +84,7 @@ export function nextStepLines({ cwd, plan, targetLabels }) {
   const commit = !repo
     ? 'Put this folder under git (`git init`) and commit the harness files, so your first change is reviewed on its own.'
     : files.length
-      ? 'Commit the harness files on their own, before your first change: npx @ericrisco/rsc commit-harness'
+      ? `Commit the harness files on their own, before your first change: ${commitHarnessCommand(version)}`
       : 'Commit the harness files on their own, before your first change (check `git status`).';
   const assistants = targetLabels.length ? targetLabels.join(' or ') : 'your assistant';
   return [

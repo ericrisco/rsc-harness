@@ -28,7 +28,7 @@ import {
   normalizeOnboarding, missingOnboardingFields, scanProject,
   buildOnboardingPlan, decodeGoal, encodeGoal, identifyPlan, recommendDeferredComponents,
 } from './lib/onboarding.js';
-import { ONBOARDING_REQUIRED_HINT, constitutionPendingLine, harnessCommitCommand, nextStepLines, planAgentLines, summarizePaths } from './lib/onboarding-text.js';
+import { ONBOARDING_REQUIRED_HINT, commitHarnessCommand, constitutionPendingLine, harnessCommitCommand, nextStepLines, planAgentLines, summarizePaths } from './lib/onboarding-text.js';
 import { applyAcceptedOnboarding, verifyOnboarding, ensureHarnessSkeleton, harnessReadiness } from './lib/onboarding-apply.js';
 import { CONSTITUTION_PATH, constitutionIsDraft, ensureConstitutionDraft } from './lib/constitution-draft.js';
 
@@ -364,7 +364,7 @@ function emitHarnessReadiness(plan, planId) {
     // F10 — the READY line is for agents; a person also needs to know what to do now.
     try {
       const targetLabels = plan.policy.targets.map((id) => TARGETS.find((t) => t.id === id)?.label || id);
-      for (const line of nextStepLines({ cwd: process.cwd(), plan, targetLabels })) say(line);
+      for (const line of nextStepLines({ cwd: process.cwd(), plan, targetLabels, version: (() => { try { return readManifest(process.cwd())?.catalogVersion; } catch { return null; } })() })) say(line);
     } catch { /* advice only: never turns a finished install into a failure */ }
     return;
   }
@@ -1363,17 +1363,23 @@ async function main() {
       // R2-N01: one short command instead of a 330-character `git add … && git commit` line. Commits
       // exactly `commitSet` (install-reference.js) and nothing else: what the person staged stays
       // staged, and a file of the install the person changed is named and left out.
-      const { commitSet, staysOutLine } = await import('./lib/install-reference.js');
+      // Review round 3: strict allow-by-verification, refused once the harness is in HEAD.
+      const { commitSet, staysOutLine, COMMIT_SET_REFUSAL } = await import('./lib/install-reference.js');
       const { spawnSync } = await import('node:child_process');
       const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: process.cwd(), encoding: 'utf8' });
-      if (top.status !== 0) { say('Not a git repository: put this folder under git (`git init`) first.'); process.exitCode = 1; return; }
+      if (top.status !== 0) { say(COMMIT_SET_REFUSAL['not-a-repo']); process.exitCode = 1; return; }
       const root = top.stdout.trim();
       const set = await commitSet(root);
-      if (!set) { say('Nothing to commit: no rsc onboarding is recorded in .rsc.json here, so there is no harness to tell apart.'); process.exitCode = 1; return; }
+      if (!set.ok) {
+        if (argv.includes('--json')) say(JSON.stringify(set, null, 2));
+        else say(`${COMMIT_SET_REFUSAL[set.reason] || set.reason}${set.detail ? ` (${set.detail})` : ''}`);
+        process.exitCode = 1;
+        return;
+      }
       const command = set.files.length ? harnessCommitCommand(set.files, { emoji: !emojiOff(root) }) : null;
       if (argv.includes('--json')) return void say(JSON.stringify({ ...set, command }, null, 2));
       for (const f of set.excluded) say(staysOutLine(f));
-      if (!set.files.length) { say('Nothing to commit: the harness files are already committed.'); process.exitCode = 1; return; }
+      if (!set.files.length) { say('Nothing to commit: no changed file is verified as what rsc installed.'); process.exitCode = 1; return; }
       if (argv.includes('--show-command')) return void say(command);
       const message = `${emojiOff(root) ? '' : '🔧 '}chore: add the rsc harness`;
       const add = spawnSync('git', ['add', '--', ...set.files], { cwd: root, encoding: 'utf8' });
@@ -1424,14 +1430,17 @@ async function main() {
           const rest = paths.filter((p) => !fresh.includes(p));
           const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([p]) => rest.includes(p)));
           const tierWithout = rest.length ? K.assess(rest, cfg, pick(texts), pick(details)).tier : 0;
-          // What the harness commit takes is `commitSet` (install-reference.js): the verified files, plus
-          // .rsc.json, rsc's .gitignore edit and the harness documents while none is tier 2. Anything
-          // else the install owns and the person changed is named and stays out (review round 2).
+          // What the harness commit takes is `commitSet` (install-reference.js): only files verified as
+          // what rsc installs. Anything else the install owns and the person changed is named, with
+          // the tier it will get, and stays out (review rounds 2 and 3).
+          let version = null;
+          try { version = readManifest(root)?.catalogVersion; } catch { /* unpinned */ }
           r.uncommittedHarness = {
             paths: fresh, tierWithout, onlyCause: tierWithout < 2,
-            command: 'npx @ericrisco/rsc commit-harness',
+            command: commitHarnessCommand(version),
             gitCommand: harnessCommitCommand(commitFiles, { emoji: !emojiOff(root) }),
-            excluded,
+            excluded: excluded.map((e) => e.file),
+            excludedTiers: excluded,
           };
         }
       }

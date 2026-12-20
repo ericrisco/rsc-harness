@@ -102,7 +102,7 @@ export function render(r) {
       `  ${r.uncommittedHarness.command}`,
       // Review round 2: a changed file the install owns that is not what rsc wrote is the person's
       // change. It is said, and it never goes in the harness commit.
-      ...(r.uncommittedHarness.excluded || []).map((f) => `  ${staysOutLine(f)}`),
+      ...(r.uncommittedHarness.excludedTiers || []).map((f) => `  ${staysOutLine(f)}`),
     ] : []),
     ...(r.escalate && !r.uncommittedHarness?.onlyCause ? ['escalate: asdd — tier 2 needs a spec linked to this branch (`branch: <name>` in its frontmatter) that passes `npx @ericrisco/rsc spec gate`; push and PR are refused until it exists. Write it now, before more code.'] : []),
     ...(r.policySource ? [`policy: ${r.policySource}`] : []),
