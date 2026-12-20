@@ -521,8 +521,11 @@ When the harness is unhealthy, each cause gets its own line with the command tha
 
 ```text
 Harness health: unhealthy
-  - skill ftd is missing → run `npx @ericrisco/rsc sync`
+  - skill ftd is missing → run `npx @ericrisco/rsc@4.2.8 sync`
 ```
+
+The command is pinned to the release your `.rsc.json` declares (`catalogVersion`), so a fix never
+moves the project to a release nobody here adopted.
 
 The full report, for scripts and bug reports, is `rsc doctor --json`.
 

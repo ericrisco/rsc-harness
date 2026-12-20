@@ -628,7 +628,9 @@ const READINESS_LABEL = { ready: 'ready', pending: 'pending', incomplete: 'incom
 function printDoctorHeadline(report) {
   const o = report.onboarding || {};
   say(`Harness health: ${report.healthy ? 'healthy' : 'unhealthy'}`);
-  for (const c of report.healthy ? [] : doctorCauses(report)) say(`  - ${oneLine(c.summary, 160)} → run \`${oneLine(c.fix, 120)}\``);
+  let catalogVersion;
+  try { catalogVersion = readManifest()?.catalogVersion; } catch { /* no pin: the command stays unversioned */ }
+  for (const c of report.healthy ? [] : doctorCauses(report, { catalogVersion })) say(`  - ${oneLine(c.summary, 160)} → run \`${oneLine(c.fix, 120)}\``);
   say(`Onboarding readiness: ${READINESS_LABEL[o.status] || 'unknown'}`);
   if (o.missing?.length) say(`Missing: ${safeLines(o.missing).join(', ')}`);
   if (o.pending?.length) say(`Pending: ${safeLines(o.pending).map((p) => (p === CONSTITUTION_PATH ? `${p} (draft)` : p)).join(', ')}`);

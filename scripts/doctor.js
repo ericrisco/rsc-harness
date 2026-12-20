@@ -395,18 +395,23 @@ const commandIn = (action) => {
  * E2E 2026-12-19 (F16/F31): doctor said «unhealthy» and then printed ~120 lines of JSON; a person
  * who had deleted one skill could not find «ftd is missing → run this» in it.
  */
-export function doctorCauses(report) {
+export function doctorCauses(report, { catalogVersion } = {}) {
   const causes = [];
+  // N06 (re-test 2026-12-20): an unversioned `npx @ericrisco/rsc sync` runs whatever npm has today,
+  // which is drift for a project pinned to another release. Pinned to the project's catalogVersion,
+  // as the suggest skill already says; an explicit `@latest` (a fix that needs a newer rsc) stays.
+  const pin = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(String(catalogVersion || '')) ? `@${catalogVersion}` : '';
+  const push = (c) => causes.push({ ...c, fix: c.fix.replace(/^npx @ericrisco\/rsc /, `npx @ericrisco/rsc${pin} `) });
   if (!report.hookWired) {
-    causes.push({ summary: 'the hooks are not wired, or a hook script they name is missing', fix: 'npx @ericrisco/rsc repair' });
+    push({ summary: 'the hooks are not wired, or a hook script they name is missing', fix: 'npx @ericrisco/rsc repair' });
   }
   const bySkill = new Map();
   for (const m of report.missing || []) bySkill.set(m.id, m);
-  for (const [id, m] of bySkill) causes.push({ summary: `skill ${id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
-  for (const m of report.missingAgents || []) causes.push({ summary: `agent ${m.id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
-  for (const m of report.missingCommands || []) causes.push({ summary: `command ${m.id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
-  for (const m of report.opencodePluginsOutdated || []) causes.push({ summary: `OpenCode cannot load ${m.path}`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
-  for (const m of report.invalidAgentTools || []) causes.push({ summary: `agent ${m.id || m.name || m.path} lists tools Claude Code does not know`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const [id, m] of bySkill) push({ summary: `skill ${id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.missingAgents || []) push({ summary: `agent ${m.id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.missingCommands || []) push({ summary: `command ${m.id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.opencodePluginsOutdated || []) push({ summary: `OpenCode cannot load ${m.path}`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.invalidAgentTools || []) push({ summary: `agent ${m.id || m.name || m.path} lists tools Claude Code does not know`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
   return causes;
 }
 
@@ -416,8 +421,11 @@ export function doctorNotes(report) {
   for (const key of ['worktreeCleanup', 'worktreeHygiene', 'asddGate']) {
     if (report[key]?.action) notes.push(report[key].action);
   }
-  for (const [name, command] of Object.entries(report.optOutActions || {})) {
-    notes.push(`The team turned off ${name} in .rsc.json and it is still on here: run \`npx @ericrisco/${command.replace(/^rsc /, 'rsc ')}\`.`);
+  // `optOutActions` holds either an rsc command or «Create <file>»: each said as what it is.
+  for (const [name, action] of Object.entries(report.optOutActions || {})) {
+    const file = /^Create (\S+)$/.exec(action)?.[1];
+    const how = file ? `create the file \`${file}\`` : /^rsc /.test(action) ? `run \`npx @ericrisco/${action}\`` : action;
+    notes.push(`The team turned off ${name} in .rsc.json and it is still on here: ${how}.`);
   }
   for (const k of report.agentsEditedByYou || []) notes.push(`Agent ${k.name} keeps your edits: ${k.action}`);
   for (const o of report.commandOrphans || []) notes.push(`Command ${o.id} has nothing behind it: ${o.action}`);

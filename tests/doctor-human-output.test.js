@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from './helpers/scratch.js';
 import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -44,7 +44,10 @@ test('a deleted skill: unhealthy, then one line naming it and the command that b
   assert.equal(out.status, 1, 'the exit code still follows health');
   const lines = out.stdout.split('\n');
   assert.equal(lines[0], 'Harness health: unhealthy');
-  assert.equal(lines[1], '  - skill ftd is missing → run `npx @ericrisco/rsc sync`');
+  // N06: pinned to the release this project declares, not whatever npm has today.
+  const pinned = JSON.parse(readFileSync(join(cwd, '.rsc.json'), 'utf8')).catalogVersion;
+  assert.match(pinned, /^\d+\.\d+\.\d+/);
+  assert.equal(lines[1], `  - skill ftd is missing → run \`npx @ericrisco/rsc@${pinned} sync\``);
   assert.doesNotMatch(out.stdout, /"healthy":/);
   // And the command it names is the one that works.
   run(cwd, ['sync']);
@@ -72,6 +75,13 @@ test('every reason healthy can be false has a cause line with a command', () => 
     'agent reviewer lists tools Claude Code does not know',
   ]);
   for (const c of causes) assert.match(c.fix, /^npx @ericrisco\/rsc(@latest)? (sync|repair)$/, c.fix);
-  assert.deepEqual(doctorNotes({ optOutActions: { emoji: 'rsc emoji off' } }),
-    ['The team turned off emoji in .rsc.json and it is still on here: run `npx @ericrisco/rsc emoji off`.']);
+  const pinned = doctorCauses(report, { catalogVersion: '4.2.8' });
+  assert.equal(pinned[1].fix, 'npx @ericrisco/rsc@4.2.8 sync');
+  assert.equal(pinned[4].fix, 'npx @ericrisco/rsc@latest sync', 'an explicit @latest is kept');
+  assert.equal(doctorCauses(report, { catalogVersion: '1.0; rm -rf ~' })[1].fix, 'npx @ericrisco/rsc sync', 'a version that is not a version is not printed');
+  assert.deepEqual(doctorNotes({ optOutActions: { emoji: 'rsc emoji off', 'ftd-nudge': 'Create .rsc/.no-ftd-nudge' } }), [
+    'The team turned off emoji in .rsc.json and it is still on here: run `npx @ericrisco/rsc emoji off`.',
+    // Review round 2: it printed «run `npx @ericrisco/Create .rsc/.no-ftd-nudge`».
+    'The team turned off ftd-nudge in .rsc.json and it is still on here: create the file `.rsc/.no-ftd-nudge`.',
+  ]);
 });
