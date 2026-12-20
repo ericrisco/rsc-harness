@@ -88,5 +88,5 @@ test('F12 · an .env.example template is not a secret by name; a real .env and a
     assert.notEqual(classifyRisk([p]).classes[p], 'secrets', p);
   }
   for (const p of ['.env', '.env.local', '.env.production', 'docs/.env']) assert.equal(classifyRisk([p]).classes[p], 'secrets', p);
-  assert.equal(classifyChange(['.env.example'], { '.env.example': 'STRIPE=sk_live_0123456789abcdefABCD' }).tier, 2);
+  assert.equal(classifyChange(['.env.example'], { '.env.example': 'STRIPE=' + 'sk_' + 'live_' + '0123456789abcdefABCD' }).tier, 2);
 });
