@@ -382,6 +382,48 @@ export function doctor({ target, home, cwd }) {
   return report;
 }
 
+// The command inside an `action` sentence, so a cause line can end in exactly what to run.
+const commandIn = (action) => {
+  const m = /`((?:npx @ericrisco\/rsc(?:@[\w.-]+)?|rsc) [^`]+)`/.exec(String(action || ''));
+  if (!m) return null;
+  return m[1].startsWith('rsc ') ? `npx @ericrisco/${m[1]}` : m[1];
+};
+
+/**
+ * Why `healthy` is false, one line per cause, each with the command that fixes it. The same checks
+ * as `healthy` itself, so a cause can never be missing from this list or present without the flag.
+ * E2E 2026-12-19 (F16/F31): doctor said «unhealthy» and then printed ~120 lines of JSON; a person
+ * who had deleted one skill could not find «ftd is missing → run this» in it.
+ */
+export function doctorCauses(report) {
+  const causes = [];
+  if (!report.hookWired) {
+    causes.push({ summary: 'the hooks are not wired, or a hook script they name is missing', fix: 'npx @ericrisco/rsc repair' });
+  }
+  const bySkill = new Map();
+  for (const m of report.missing || []) bySkill.set(m.id, m);
+  for (const [id, m] of bySkill) causes.push({ summary: `skill ${id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.missingAgents || []) causes.push({ summary: `agent ${m.id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.missingCommands || []) causes.push({ summary: `command ${m.id} is missing`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.opencodePluginsOutdated || []) causes.push({ summary: `OpenCode cannot load ${m.path}`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  for (const m of report.invalidAgentTools || []) causes.push({ summary: `agent ${m.id || m.name || m.path} lists tools Claude Code does not know`, fix: commandIn(m.action) || 'npx @ericrisco/rsc sync' });
+  return causes;
+}
+
+/** Things worth doing that never make the harness unhealthy, each with its command when it has one. */
+export function doctorNotes(report) {
+  const notes = [];
+  for (const key of ['worktreeCleanup', 'worktreeHygiene', 'asddGate']) {
+    if (report[key]?.action) notes.push(report[key].action);
+  }
+  for (const [name, command] of Object.entries(report.optOutActions || {})) {
+    notes.push(`The team turned off ${name} in .rsc.json and it is still on here: run \`npx @ericrisco/${command.replace(/^rsc /, 'rsc ')}\`.`);
+  }
+  for (const k of report.agentsEditedByYou || []) notes.push(`Agent ${k.name} keeps your edits: ${k.action}`);
+  for (const o of report.commandOrphans || []) notes.push(`Command ${o.id} has nothing behind it: ${o.action}`);
+  return notes;
+}
+
 /** rsc's OpenCode plugins that OpenCode 2.x cannot load (no default export with id + setup). */
 export function opencodePluginsOutdated(root) {
   const dir = join(root, '.opencode', 'plugins');

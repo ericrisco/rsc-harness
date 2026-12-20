@@ -10,7 +10,7 @@ import {
   stackAgentNames, targetHasAgents, isValidAgentModel, agentModelSetting, targetInheritsByDefault,
   effectiveAgentModel, writeAgentsDetailed, readDeveloperTier, AGENT_MODEL_INHERIT, AGENT_TARGET_IDS,
 } from '../targets/agents.js';
-import { doctor } from './doctor.js';
+import { doctor, doctorCauses, doctorNotes } from './doctor.js';
 import { ask, say, select, pickFrom, banner, confirm, isInteractive, setPlainOutput, agentChoices } from './lib/ui.js';
 import { emojiOff } from '../targets/emoji-policy.mjs';
 import { refreshRegistry, registryStatus } from './lib/registry.js';
@@ -371,6 +371,7 @@ function emitHarnessReadiness(plan, planId) {
 // la numeración del instalador con un paso inventado e indistinguible del real.
 const ONE_LINE_LIMIT = 120;
 const FLOOR_LINES_LIMIT = 12;
+const oneLine = (value, max) => String(value).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 function safeLines(values) {
   return (Array.isArray(values) ? values : []).slice(0, FLOOR_LINES_LIMIT).map((value) => String(value)
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
@@ -627,6 +628,7 @@ const READINESS_LABEL = { ready: 'ready', pending: 'pending', incomplete: 'incom
 function printDoctorHeadline(report) {
   const o = report.onboarding || {};
   say(`Harness health: ${report.healthy ? 'healthy' : 'unhealthy'}`);
+  for (const c of report.healthy ? [] : doctorCauses(report)) say(`  - ${oneLine(c.summary, 160)} → run \`${oneLine(c.fix, 120)}\``);
   say(`Onboarding readiness: ${READINESS_LABEL[o.status] || 'unknown'}`);
   if (o.missing?.length) say(`Missing: ${safeLines(o.missing).join(', ')}`);
   if (o.pending?.length) say(`Pending: ${safeLines(o.pending).map((p) => (p === CONSTITUTION_PATH ? `${p} (draft)` : p)).join(', ')}`);
@@ -919,9 +921,16 @@ async function main() {
       // #277 — an automation on top of rsc reads the exit code, not the prose.
       if (!report.healthy) process.exitCode = 1;
       if (argv.includes('--json')) return void say(JSON.stringify(report, null, 2));
+      // F16/F31 (E2E 2026-12-19): the health line, then one line per cause with its fix — the raw
+      // report is for programs and is printed only with --json.
       printDoctorHeadline(report);
       printContextBudget(report.contextBudget);
-      return void say(JSON.stringify({ ...report, contextBudget: undefined }, null, 2));
+      const notes = doctorNotes(report);
+      if (notes.length) {
+        say('Also worth doing (none of these makes the harness unhealthy):');
+        for (const n of notes) say(`  - ${oneLine(n, 400)}`);
+      }
+      return void say('Full report for scripts and bug reports: npx @ericrisco/rsc doctor --json');
     }
     case 'emoji': {
       // «sin emoji» / «con emoji»: a PROJECT decision, like `main`. The marker is the decision; syncing

@@ -492,6 +492,15 @@ Pending: 02-DOCS/wiki/sdd/constitution.md (draft)
 follows. **Onboarding readiness** says whether onboarding is finished (`ready`, `pending`,
 `incomplete`, or `not onboarded` for a manual install); it never changes the exit code.
 
+When the harness is unhealthy, each cause gets its own line with the command that fixes it:
+
+```text
+Harness health: unhealthy
+  - skill ftd is missing → run `npx @ericrisco/rsc sync`
+```
+
+The full report, for scripts and bug reports, is `rsc doctor --json`.
+
 ### Something's off? `rsc repair`
 
 If the harness is wired for the wrong assistant, a hook runs several times, or skills appear that you
