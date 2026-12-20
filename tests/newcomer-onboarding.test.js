@@ -186,24 +186,35 @@ test('N02 · managed paths summarised by folder, biggest first', () => {
     '.claude/skills/ (2) · .rsc.json · .rsc/ · 02-DOCS/wiki/');
 });
 
-test('F10 · after READY, three next steps: the exact commit, the assistant to open, a first task', () => {
+// R2-N01 (re-test 2026-12-20): step 1 was a ~330-character `git add … && git commit` line with twelve
+// paths. It is one short command now; the full git command stays behind --show-command.
+test('F10 · after READY, three next steps: one short commit command, the assistant to open, a first task', () => {
   const { applied } = onboarded();
   const out = applied.stdout;
   const after = out.slice(out.indexOf('RSC_ONBOARDING_READY'));
   assert.match(after, /Next steps:/);
-  assert.match(after, /1\. Commit the harness files on their own, before your first change: git add .*\.rsc\.json.* && git commit -m /);
-  assert.doesNotMatch(after, /git add [^\n]*\.rsc(\s|$)/, '.rsc/ is ignored: naming it would make git add fail');
+  const step = /^ {2}1\. .*$/m.exec(after)?.[0] || '';
+  assert.match(step, /1\. Commit the harness files on their own, before your first change: npx @ericrisco\/rsc commit-harness$/);
+  assert.ok(step.length < 120, `a line a person can read: ${step.length} characters`);
+  assert.doesNotMatch(after, /git add /);
   assert.match(after, /2\. Open Claude Code in this folder/);
   assert.match(after, /3\. Ask for a first small task/);
 });
 
-test('F10 · the printed commit command works as printed and leaves the tree clean of harness files', () => {
-  const { cwd, applied } = onboarded();
-  const command = /git add ([^\n]*?) && git commit/.exec(applied.stdout)?.[1];
-  assert.ok(command, applied.stdout);
-  git(cwd, 'add', ...command.split(' '));
-  git(cwd, 'commit', '-q', '-m', 'add the rsc harness');
+test('F10 · rsc commit-harness commits what the install wrote and leaves the tree clean, then refuses a second time', () => {
+  const { cwd } = onboarded();
+  const shown = run(cwd, ['commit-harness', '--show-command']);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.match(shown.stdout, /^git add -- .*\.rsc\.json.* && git commit -m "🔧 chore: add the rsc harness"$/m);
+  assert.doesNotMatch(shown.stdout, /git add [^\n]*\.rsc(\s|$)/, '.rsc/ is ignored: naming it would make git add fail');
+  assert.notEqual(git(cwd, 'status', '--porcelain'), '', '--show-command commits nothing');
+  const done = run(cwd, ['commit-harness']);
+  assert.equal(done.status, 0, done.stdout + done.stderr);
   assert.equal(git(cwd, 'status', '--porcelain'), '', 'every file the install wrote was committed');
+  assert.equal(git(cwd, 'log', '-1', '--format=%s').trim(), '🔧 chore: add the rsc harness');
+  const again = run(cwd, ['commit-harness']);
+  assert.equal(again.status, 1);
+  assert.match(again.stdout + again.stderr, /Nothing to commit/);
 });
 
 // N04 (re-test 2026-12-20): `git add … 02-DOCS` swept a feature document the person had started into
@@ -213,12 +224,11 @@ test('F10 · the commit command names only the files rsc wrote, never the person
     mkdirSync(join(dir, '02-DOCS', 'wiki', 'ftd'), { recursive: true });
     writeFileSync(join(dir, '02-DOCS', 'wiki', 'ftd', 'my-feature.md'), '# in progress\n');
   });
-  const command = /(git add -- [^\n]*? && git commit -m "[^"]*")/.exec(applied.stdout)?.[1];
-  assert.ok(command, applied.stdout);
+  const command = run(cwd, ['commit-harness', '--show-command']).stdout;
   assert.doesNotMatch(command, /my-feature|git add -- [^&]*\b02-DOCS (?!\S)/);
   assert.match(command, /02-DOCS\/wiki\/harness\/installation-plan\.md/);
   assert.match(applied.stdout, /"add input validation to one endpoint, with a test"/, 'an example that assumes nothing exists');
-  execFileSync('sh', ['-c', command], { cwd, stdio: 'ignore' });
+  assert.equal(run(cwd, ['commit-harness']).status, 0);
   assert.equal(git(cwd, 'status', '--porcelain'), '?? 02-DOCS/wiki/ftd/\n', 'only the person\'s document is left');
 });
 

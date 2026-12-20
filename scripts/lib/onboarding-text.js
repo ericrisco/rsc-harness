@@ -60,14 +60,17 @@ export function harnessCommitCommand(files, { emoji = true } = {}) {
  * commit: until the harness files are committed, `rsc risk` counts them as part of the first change
  * (tier 2, «harness» and «secrets»), and teammates or new clones get none of it.
  */
-export function nextStepLines({ cwd, plan, targetLabels, emoji = true }) {
+export function nextStepLines({ cwd, plan, targetLabels }) {
   const software = ['software', 'mixed'].includes(plan.record?.projectKind);
   const repo = git(cwd, ['rev-parse', '--show-toplevel']).status === 0;
+  // R2-N01: one short command. `rsc commit-harness` decides at run time what goes in (the files
+  // byte-for-byte what rsc installed, never a file of the install the person changed since) and
+  // `--show-command` prints the full git command for whoever wants it.
   const files = repo ? harnessCommitFiles(cwd, plan) : [];
   const commit = !repo
     ? 'Put this folder under git (`git init`) and commit the harness files, so your first change is reviewed on its own.'
     : files.length
-      ? `Commit the harness files on their own, before your first change: ${harnessCommitCommand(files, { emoji })}`
+      ? 'Commit the harness files on their own, before your first change: npx @ericrisco/rsc commit-harness'
       : 'Commit the harness files on their own, before your first change (check `git status`).';
   const assistants = targetLabels.length ? targetLabels.join(' or ') : 'your assistant';
   return [

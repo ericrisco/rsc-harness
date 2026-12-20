@@ -7,6 +7,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { NESTED_WORKTREES, RISK_TABLE, SELLO_STATE_PATHS, classifyChange, lensesRequired, readEffectiveConfig, trunkRef } from '../../targets/sello.mjs';
+import { staysOutLine } from './install-reference.js';
 
 function git(root, args) {
   const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
@@ -99,6 +100,9 @@ export function render(r) {
         ? `harness not committed: .rsc.json is not in git yet, and the ${r.uncommittedHarness.paths.length} file(s) marked "rsc install" below are exactly what rsc installed. They are what makes this tier 2; your change alone is tier ${r.uncommittedHarness.tierWithout}. Commit them first, on their own, then run \`npx @ericrisco/rsc risk\` again:`
         : `harness not committed: .rsc.json is not in git yet, and the ${r.uncommittedHarness.paths.length} file(s) marked "rsc install" below are exactly what rsc installed. Commit them first, on their own, so the next \`rsc risk\` reads only your change:`,
       `  ${r.uncommittedHarness.command}`,
+      // Review round 2: a changed file the install owns that is not what rsc wrote is the person's
+      // change. It is said, and it never goes in the harness commit.
+      ...(r.uncommittedHarness.excluded || []).map((f) => `  ${staysOutLine(f)}`),
     ] : []),
     ...(r.escalate && !r.uncommittedHarness?.onlyCause ? ['escalate: asdd — tier 2 needs a spec linked to this branch (`branch: <name>` in its frontmatter) that passes `npx @ericrisco/rsc spec gate`; push and PR are refused until it exists. Write it now, before more code.'] : []),
     ...(r.policySource ? [`policy: ${r.policySource}`] : []),

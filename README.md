@@ -479,6 +479,7 @@ rsc reassess                         # check deferred components against new evi
 rsc add fastapi postgresdb           # install skills by name
 rsc consult "I want to launch a SaaS"  # recommend only
 rsc sync                             # refresh managed skills and hooks
+rsc commit-harness                   # commit exactly the files rsc installed, nothing of yours
 
 # Team
 rsc main status | unlock | lock      # whether the agent may work on main

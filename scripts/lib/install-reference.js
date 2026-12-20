@@ -32,19 +32,18 @@ const sameFile = (a, b) => {
 };
 
 /**
- * `files`: the subset of `paths` (repo-relative) that are byte-identical to what this package's
- * onboarding writes for the recorded answers — the only ones a tier may set aside. `commitFiles`: the
- * changed files the package's plan owns (its managed paths and scaffold), for the command that commits
- * the harness on its own; advice the person reads, never a reason to lower a tier. Both empty when the
- * harness is committed, or on any doubt.
+ * Files rsc writes that can never match a reference byte for byte — the decision record, rsc's line
+ * in the project's .gitignore, the harness documents (profile, installation plan) — and may still go
+ * in the harness commit, but only while no risk class puts them at tier 2 (`commitSet`).
  */
-export async function verifiedInstallFiles(root, paths) {
-  const none = { files: [], commitFiles: [] };
-  if (!harnessUncommitted(root) || !paths.length) return none;
+const UNVERIFIABLE = (p) => p === '.rsc.json' || p === '.gitignore' || /^02-DOCS\/wiki\/harness\/[^/]+$/.test(p);
+
+/** Build this package's own install for the recorded answers in a throwaway dir; `use(dir, plan)`. */
+async function withReference(root, use) {
   let dir = null;
   try {
     const record = JSON.parse(readFileSync(join(root, '.rsc.json'), 'utf8'))?.onboarding?.plan?.record;
-    if (!record) return none;
+    if (!record) return null;
     const O = await import('./onboarding.js');
     const A = await import('./onboarding-apply.js');
     const { applyInstall } = await import('../install-apply.js');
@@ -57,14 +56,61 @@ export async function verifiedInstallFiles(root, paths) {
       apply: (options) => applyInstall({ ...options, home: dir }),
     });
     A.ensureHarnessSkeleton(dir);
-    const { harnessCommitFiles } = await import('./onboarding-text.js');
-    return {
-      files: paths.filter((p) => !p.startsWith('../') && sameFile(join(root, p), join(dir, p))),
-      commitFiles: harnessCommitFiles(root, plan),
-    };
+    return await use(dir, plan);
   } catch {
-    return none;
+    return null;
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * What «commit the harness» may commit, for `rsc commit-harness`, `rsc risk` and the onboarding's next
+ * steps (review round 2: the command used to take every changed path the plan owns, so a weakened
+ * `.claude/settings.json` rode along in «add the rsc harness» and no later `rsc risk` saw it again).
+ *   install  — changed files byte-for-byte what this package installs;
+ *   written  — changed UNVERIFIABLE files that no risk class puts at tier 2;
+ *   excluded — every other changed file the install owns: the person's change, named and left out.
+ * Null on any doubt (no record, not a repo, the reference failed): then nothing is offered.
+ */
+export async function commitSet(root) {
+  return withReference(root, async (dir, plan) => {
+    const { harnessCommitFiles } = await import('./onboarding-text.js');
+    const status = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+    if (status.status !== 0) return null;
+    const changed = new Set(String(status.stdout || '').split('\0').filter(Boolean).map((e) => e.slice(3)));
+    const owned = [...new Set([...harnessCommitFiles(root, plan), ...[...changed].filter(UNVERIFIABLE)])].sort();
+    const { classifyChange } = await import('../../targets/sello.mjs');
+    const tierOf = (p) => {
+      let text = '';
+      try { text = readFileSync(join(root, p), 'utf8'); } catch { /* deleted: its name alone */ }
+      return classifyChange([p], { [p]: text }).tier;
+    };
+    const install = [];
+    const written = [];
+    const excluded = [];
+    for (const p of owned) {
+      if (sameFile(join(root, p), join(dir, p))) install.push(p);
+      else if (UNVERIFIABLE(p) && tierOf(p) < 2) written.push(p);
+      else excluded.push(p);
+    }
+    return { install, written, excluded, files: [...install, ...written].sort() };
+  });
+}
+
+/** The line said for each file left out of the harness commit. */
+export const staysOutLine = (file) => `${file} differs from what rsc installed — it is your change and stays out of this commit.`;
+
+/**
+ * `files`: the subset of `paths` (repo-relative) that are byte-identical to what this package's
+ * onboarding writes for the recorded answers — the only ones a tier may set aside. `commitFiles` and
+ * `excluded`: `commitSet`, for the advice the person reads, never a reason to lower a tier. Empty when
+ * the harness is committed, or on any doubt.
+ */
+export async function verifiedInstallFiles(root, paths) {
+  const none = { files: [], commitFiles: [], excluded: [] };
+  if (!harnessUncommitted(root) || !paths.length) return none;
+  const set = await commitSet(root);
+  if (!set) return none;
+  return { files: paths.filter((p) => set.install.includes(p)), commitFiles: set.files, excluded: set.excluded };
 }

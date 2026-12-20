@@ -53,7 +53,7 @@ function onboarded() {
 }
 
 const installed = (stdout) => stdout.split('\n').filter((l) => l.endsWith('(rsc install)')).map((l) => l.trim().split(/\s+/)[1]);
-const commitCommand = (stdout) => /^ {2}(git add -- .* && git commit -m .*)$/m.exec(stdout)?.[1];
+const STAYS_OUT = (file) => new RegExp(`^ *${file.replaceAll('.', '\\.')} differs from what rsc installed — it is your change and stays out of this commit\\.$`, 'm');
 
 test('F12 · the first rsc risk names the uncommitted harness as the cause of tier 2, and the change alone', () => {
   const { cwd } = onboarded();
@@ -74,11 +74,10 @@ test('F12 · the first rsc risk names the uncommitted harness as the cause of ti
   assert.equal(json.uncommittedHarness.onlyCause, true);
   assert.equal(json.uncommittedHarness.tierWithout, 1);
 
-  // N04: risk repeats the exact command, and it commits rsc's files only — not the person's FTD doc.
-  const command = commitCommand(out.stdout);
-  assert.ok(command, out.stdout);
-  assert.doesNotMatch(command, /ftd\/post-tasks\.md|src\/app\.ts/);
-  execFileSync('sh', ['-c', command], { cwd, stdio: 'ignore' });
+  // N04 / R2-N01: risk repeats the same short command as the next steps; it commits rsc's files only.
+  assert.match(out.stdout, /^ {2}npx @ericrisco\/rsc commit-harness$/m);
+  assert.doesNotMatch(json.uncommittedHarness.gitCommand, /ftd\/post-tasks\.md|src\/app\.ts/);
+  assert.equal(run(cwd, ['commit-harness']).status, 0);
   assert.match(git(cwd, 'status', '--porcelain'), /\?\? 02-DOCS\/wiki\/ftd\//, 'the feature document is still the person\'s to commit');
   const after = run(cwd, ['risk']).stdout;
   assert.match(after, /^tier 1$/m, after);
@@ -133,4 +132,32 @@ test('F12 · by name, every .env file is still a secret: templates are not relax
   for (const p of ['.env', '.env.local', '.env.example', '.env.sample', 'config/.env.template', '01-TOOLS/_TEMPLATE/.env.example']) {
     assert.equal(classifyRisk([p]).classes[p], 'secrets', p);
   }
+});
+
+// Review round 2 (should-fix, rsc.js:1408): the printed commit merged every changed path the plan owns
+// with the verified ones, so a weakened .claude/settings.json rode along in «add the rsc harness», and
+// once committed no later `rsc risk` saw it. Only verified install files (plus .rsc.json, rsc's
+// .gitignore edit and the harness documents, never in a tier-2 class) go in; the rest is named.
+test('F12 · a weakened .claude/settings.json stays out of the harness commit, and the next risk still sees it', () => {
+  const { cwd } = onboarded();
+  const path = join(cwd, '.claude', 'settings.json');
+  const settings = JSON.parse(readFileSync(path, 'utf8'));
+  settings.permissions = { allow: ['Bash(*)'] };
+  settings.hooks = {};
+  writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+  writeFileSync(join(cwd, 'src', 'app.ts'), 'export const app = 2;\n');
+  const out = run(cwd, ['risk']).stdout;
+  assert.match(out, STAYS_OUT('.claude/settings.json'), out);
+  const json = JSON.parse(run(cwd, ['risk', '--json']).stdout);
+  assert.doesNotMatch(json.uncommittedHarness.gitCommand, /\.claude\/settings\.json/);
+  assert.deepEqual(json.uncommittedHarness.excluded, ['.claude/settings.json']);
+  const shown = run(cwd, ['commit-harness', '--show-command']).stdout;
+  assert.doesNotMatch(shown.split('\n').find((l) => l.startsWith('git add')) || '', /settings\.json/);
+  const done = run(cwd, ['commit-harness']);
+  assert.equal(done.status, 0, done.stdout + done.stderr);
+  assert.match(done.stdout, STAYS_OUT('.claude/settings.json'));
+  assert.match(git(cwd, 'status', '--porcelain'), /^\?\? \.claude\/settings\.json$/m, 'not committed');
+  const after = run(cwd, ['risk']).stdout;
+  assert.match(after, /^tier 2$/m);
+  assert.match(after, /harness\s+\.claude\/settings\.json$/m, after);
 });

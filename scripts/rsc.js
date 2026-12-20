@@ -50,7 +50,7 @@ if (['--version', '-v', 'version'].includes(rawArgv[0])) {
   process.exit(0);
 }
 const GENERAL_HELP = [
-  'Use: npx @ericrisco/rsc onboard | reassess | add <id...> | install --profile <p> | consult "<text>" | list | capabilities [--full|gap-log] | audit | registry refresh | doctor | sync | agent-model <target> <model|inherit|status> | agents [status|reset <name|--all>] | memory <on|off|status|save|resume|learn|metrics> | emoji <on|off|status> | isolation <on|off|always|status> | risk [--base <ref>] [paths…] | spec gate [specs…] | review consolidate|ledger|escapes | ingest <file...> | copy check <file> | copy rules | sello <on|off|status|…> | worktrees [reap [path] [--confirm]] | backups | restore <id|latest> | upgrade | repair | uninstall <id...> | purge | help',
+  'Use: npx @ericrisco/rsc onboard | reassess | add <id...> | install --profile <p> | consult "<text>" | list | capabilities [--full|gap-log] | audit | registry refresh | doctor | sync | agent-model <target> <model|inherit|status> | agents [status|reset <name|--all>] | memory <on|off|status|save|resume|learn|metrics> | emoji <on|off|status> | isolation <on|off|always|status> | risk [--base <ref>] [paths…] | commit-harness [--show-command] | spec gate [specs…] | review consolidate|ledger|escapes | ingest <file...> | copy check <file> | copy rules | sello <on|off|status|…> | worktrees [reap [path] [--confirm]] | backups | restore <id|latest> | upgrade | repair | uninstall <id...> | purge | help',
   'Any command takes --target <claude|codex|cursor|copilot|gemini|…> (comma-separate for several)',
   '   → without it, rsc uses the assistant already installed here; if two are, it asks instead of guessing.',
 ].join('\n');
@@ -81,7 +81,7 @@ const PURGE_HELP = [
 const GLOBAL_VALUE_FLAGS = new Set([
   '--topic', '--target', '--technical-level', '--accompaniment', '--project-kind', '--goal', '--goal-base64', '--software-scope', '--workflow', '--emoji', '--accept-plan',
 ]);
-const COMMANDS = new Set(['ingest', 'copy', 'onboard', 'reassess', 'add', 'install', 'consult', 'catalog', 'audit', 'list', 'doctor', 'memory', 'knowledge-sync', 'git-permissions', 'agent-model', 'agents', 'emoji', 'main', 'isolation', 'sync', 'backups', 'restore', 'upgrade', 'registry', 'worktrees', 'capabilities', 'review', 'risk', 'spec', 'sello', 'repair', 'uninstall', 'purge']);
+const COMMANDS = new Set(['ingest', 'copy', 'onboard', 'reassess', 'add', 'install', 'consult', 'catalog', 'audit', 'list', 'doctor', 'memory', 'knowledge-sync', 'git-permissions', 'agent-model', 'agents', 'emoji', 'main', 'isolation', 'sync', 'backups', 'restore', 'upgrade', 'registry', 'worktrees', 'capabilities', 'review', 'risk', 'commit-harness', 'spec', 'sello', 'repair', 'uninstall', 'purge']);
 // Sync preserves project decisions. Only these explicit transitions clear an opt-out;
 // a missing local marker alone does not revoke a teammate's declared decision.
 const EXPLICIT_REARMS = {
@@ -364,7 +364,7 @@ function emitHarnessReadiness(plan, planId) {
     // F10 — the READY line is for agents; a person also needs to know what to do now.
     try {
       const targetLabels = plan.policy.targets.map((id) => TARGETS.find((t) => t.id === id)?.label || id);
-      for (const line of nextStepLines({ cwd: process.cwd(), plan, targetLabels, emoji: !emojiOff(process.cwd()) })) say(line);
+      for (const line of nextStepLines({ cwd: process.cwd(), plan, targetLabels })) say(line);
     } catch { /* advice only: never turns a finished install into a failure */ }
     return;
   }
@@ -1359,6 +1359,29 @@ async function main() {
       process.exitCode = r.status ?? 1;
       return;
     }
+    case 'commit-harness': {
+      // R2-N01: one short command instead of a 330-character `git add … && git commit` line. Commits
+      // exactly `commitSet` (install-reference.js) and nothing else: what the person staged stays
+      // staged, and a file of the install the person changed is named and left out.
+      const { commitSet, staysOutLine } = await import('./lib/install-reference.js');
+      const { spawnSync } = await import('node:child_process');
+      const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: process.cwd(), encoding: 'utf8' });
+      if (top.status !== 0) { say('Not a git repository: put this folder under git (`git init`) first.'); process.exitCode = 1; return; }
+      const root = top.stdout.trim();
+      const set = await commitSet(root);
+      if (!set) { say('Nothing to commit: no rsc onboarding is recorded in .rsc.json here, so there is no harness to tell apart.'); process.exitCode = 1; return; }
+      const command = set.files.length ? harnessCommitCommand(set.files, { emoji: !emojiOff(root) }) : null;
+      if (argv.includes('--json')) return void say(JSON.stringify({ ...set, command }, null, 2));
+      for (const f of set.excluded) say(staysOutLine(f));
+      if (!set.files.length) { say('Nothing to commit: the harness files are already committed.'); process.exitCode = 1; return; }
+      if (argv.includes('--show-command')) return void say(command);
+      const message = `${emojiOff(root) ? '' : '🔧 '}chore: add the rsc harness`;
+      const add = spawnSync('git', ['add', '--', ...set.files], { cwd: root, encoding: 'utf8' });
+      const commit = add.status === 0 && spawnSync('git', ['commit', '-q', '-m', message, '--', ...set.files], { cwd: root, encoding: 'utf8' });
+      if (!commit || commit.status !== 0) { say(`git refused the commit: ${((commit || add).stderr || '').trim()}`); process.exitCode = 1; return; }
+      say(`Committed ${set.files.length} harness file(s): ${message}`);
+      return;
+    }
     case 'risk': {
       // How much review and whose approval a change needs, by WHAT it touches (ASDD, P1/P7). The
       // agent never picks its own tier: this does, from the sello's path table, sello on or off.
@@ -1396,16 +1419,19 @@ async function main() {
       // what this package installs (never a list read from the editable .rsc.json): named, with their weight.
       if (r.tier >= 2 && paths.includes('.rsc.json')) {
         const { verifiedInstallFiles } = await import('./lib/install-reference.js');
-        const { files: fresh, commitFiles } = await verifiedInstallFiles(root, paths);
+        const { files: fresh, commitFiles, excluded } = await verifiedInstallFiles(root, paths);
         if (fresh.length) {
           const rest = paths.filter((p) => !fresh.includes(p));
           const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([p]) => rest.includes(p)));
           const tierWithout = rest.length ? K.assess(rest, cfg, pick(texts), pick(details)).tier : 0;
-          // The commit also carries .rsc.json, the .gitignore rsc edited and the harness documents: rsc
-          // wrote them, but they never match a reference byte for byte, so they stay in the change.
+          // What the harness commit takes is `commitSet` (install-reference.js): the verified files, plus
+          // .rsc.json, rsc's .gitignore edit and the harness documents while none is tier 2. Anything
+          // else the install owns and the person changed is named and stays out (review round 2).
           r.uncommittedHarness = {
             paths: fresh, tierWithout, onlyCause: tierWithout < 2,
-            command: harnessCommitCommand([...new Set([...commitFiles, ...fresh])].sort(), { emoji: !emojiOff(root) }),
+            command: 'npx @ericrisco/rsc commit-harness',
+            gitCommand: harnessCommitCommand(commitFiles, { emoji: !emojiOff(root) }),
+            excluded,
           };
         }
       }
