@@ -45,13 +45,15 @@ const sameFile = (a, b) => {
  * The fields of `.rsc.json` that differ between two honest installs of the same answers, and the only
  * shape each may have. Everything else must be equal to the reference, key for key.
  *   onboarding.acceptedAt            — when the plan was accepted (ISO timestamp)
- *   onboarding.provenance.paths.<p>  — whether <p> existed before the install, a fact of the project
+ *   onboarding.provenance.{paths,skills,targets}.<k> — whether <k> existed before the install, or
+ *                                      was kept from an earlier accepted plan ('conserved': onboarding
+ *                                      run again before the harness was committed)
  *   onboarding.artifactDigests.<p>   — sha256 of the file as written (a project's .gitignore, state files)
  * The key sets of the last two must match the reference exactly; only the values are volatile.
  */
 const VOLATILE = {
   'onboarding.acceptedAt': (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(v),
-  'onboarding.provenance.paths': (v) => v === 'installed' || v === 'preexisting',
+  'onboarding.provenance': (v) => v === 'installed' || v === 'preexisting' || v === 'conserved',
   'onboarding.artifactDigests': (v) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v),
 };
 
@@ -61,11 +63,11 @@ function normalizedManifest(text) {
   if (!o || typeof o !== 'object') return null;
   if (!VOLATILE['onboarding.acceptedAt'](o.acceptedAt)) return null;
   o.acceptedAt = '<volatile>';
-  for (const [key, field] of [['provenance', 'paths'], ['artifactDigests', null]]) {
+  for (const [key, field] of [['provenance', 'paths'], ['provenance', 'skills'], ['provenance', 'targets'], ['artifactDigests', null]]) {
     const map = field ? o[key]?.[field] : o[key];
     if (map === undefined) continue;
     if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
-    const ok = VOLATILE[field ? `onboarding.${key}.${field}` : `onboarding.${key}`];
+    const ok = VOLATILE[`onboarding.${key}`];
     for (const k of Object.keys(map)) {
       if (!ok(map[k])) return null;
       map[k] = '<volatile>';
@@ -119,9 +121,33 @@ function gitignoreVerified(root, dir) {
   } catch { return false; }
 }
 
+/**
+ * `02-DOCS/wiki/harness/decisions.md` is append-only: onboarding run again before the harness was
+ * committed adds an entry. It verifies as the reference's file with zero or more earlier entries of
+ * exactly the shape onboarding writes (`writeOnboardingDocuments`) between the title and the last one.
+ */
+const DECISIONS_TITLE = '# Harness decisions\n\n';
+const DECISION_ENTRY = /- Accepted plan `[a-f0-9]{64}`\.\n- Project kind: [a-z-]+\.\n- SDD: [a-z ]+\.\n\n/y;
+function decisionsVerified(root, dir) {
+  try {
+    const lf = (t) => t.replace(/\r\n/g, '\n');
+    const ref = lf(readFileSync(join(dir, '02-DOCS/wiki/harness/decisions.md'), 'utf8'));
+    const now = lf(readFileSync(join(root, '02-DOCS/wiki/harness/decisions.md'), 'utf8'));
+    if (now === ref) return true;
+    if (!ref.startsWith(DECISIONS_TITLE) || !now.startsWith(DECISIONS_TITLE)) return false;
+    const last = ref.slice(DECISIONS_TITLE.length);
+    if (!now.endsWith(last)) return false;
+    const earlier = now.slice(DECISIONS_TITLE.length, now.length - last.length);
+    DECISION_ENTRY.lastIndex = 0;
+    while (DECISION_ENTRY.lastIndex < earlier.length) if (!DECISION_ENTRY.test(earlier)) return false;
+    return true;
+  } catch { return false; }
+}
+
 const VERIFY = {
   '.rsc.json': manifestVerified,
   '.gitignore': gitignoreVerified,
+  '02-DOCS/wiki/harness/decisions.md': decisionsVerified,
 };
 
 /** Build this package's own install for the recorded answers in a throwaway dir; `use(dir, plan)`. */
