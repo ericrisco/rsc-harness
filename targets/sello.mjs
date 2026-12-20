@@ -122,13 +122,9 @@ export function resolveRoot(root) {
 // would let the docs row shadow a floor class (`credentials.txt`, `.claude/CLAUDE.md`)
 // and hand a silent pass to exactly what the floor exists to guard.
 
-// `.env.example` (and .sample/.template/.dist) is the committed template that lists the variable
-// NAMES, never their values: by name it is not a secret (E2E 2026-12-19, F12 — rsc's own
-// `01-TOOLS/_TEMPLATE/.env.example` made a fresh install look like a secrets change). A real key
-// pasted into one is still caught by the content rows below, which read what the change adds.
 export const RISK_TABLE = [
   { class: 'docs', tier: 0, pattern: '(^|/)(docs|doc)/|\\.(md|mdx|markdown|txt|rst)$|(^|/)LICENSE$|(^|/)CHANGELOG' },
-  { class: 'secrets', tier: 2, pattern: '(^|/)\\.env(\\.(?!(example|sample|template|dist)$)|$)|(^|/)(secrets?|credentials?)(/|\\.|-|$)|\\.(pem|key|p12|pfx)$|(^|/)[^/]*(secret|credential)[^/]*$' },
+  { class: 'secrets', tier: 2, pattern: '(^|/)\\.env(\\.|$)|(^|/)(secrets?|credentials?)(/|\\.|-|$)|\\.(pem|key|p12|pfx)$|(^|/)[^/]*(secret|credential)[^/]*$' },
   { class: 'auth', tier: 2, pattern: '(^|/)(auth|authn|authz|login|session|oauth|sso)(/|\\.|-)' },
   { class: 'ci', tier: 2, pattern: '(^|/)\\.github/workflows/|(^|/)\\.gitlab-ci\\.yml$|(^|/)Jenkinsfile$' },
   { class: 'migrations', tier: 2, pattern: '(^|/)migrations?/' },

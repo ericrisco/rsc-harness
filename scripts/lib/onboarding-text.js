@@ -3,8 +3,6 @@
 // sentences a person needs around them. Kept pure so the tests read them without a terminal.
 // Source: the E2E run of 2026-12-19 (a newcomer installing rsc into a small TypeScript API).
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 
 /** F05 — one sentence before the RSC_ONBOARDING_REQUIRED json, for whoever runs it outside a terminal. */
 export const ONBOARDING_REQUIRED_HINT = 'rsc needs a few answers before it writes anything: run `npx @ericrisco/rsc onboard` in a terminal to be asked them, or pass them as the flags listed below (the line below is for scripts and agents).';
@@ -28,24 +26,32 @@ export const constitutionPendingLine = (path) => `  Pending: ${path} is a draft 
 
 const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
 
+/** Paths an onboarding writes, from this package: the plan's managed paths plus the scaffold. */
+const SCAFFOLD = ['01-TOOLS/.gitignore', '01-TOOLS/_TEMPLATE/', '02-DOCS/wiki/sdd/constitution.md'];
+
 /**
- * The top-level files and folders this install wrote that git would commit: the plan's managed paths
- * and the scaffold, minus what the project ignores (`.rsc/` is local). `git add` of an ignored path
- * fails the whole command, so the command printed must only name paths that can be added.
+ * The files this install wrote that git would commit, one by one: changed or new, not ignored
+ * (`.rsc/` is local), and owned by the install. N04 (re-test 2026-12-20): naming whole folders
+ * (`git add 02-DOCS`) swept a feature document the person had started into the harness commit.
  */
-export function harnessCommitPaths(cwd, plan) {
-  const tops = new Set();
-  for (const path of [...(plan.governedPaths || []), ...(plan.floorPaths || [])]) {
-    const top = String(path).split('/')[0];
-    if (top && !top.startsWith('..')) tops.add(top);
+export function harnessCommitFiles(cwd, plan) {
+  const owned = [...new Set([...(plan.governedPaths || []), ...SCAFFOLD].map(String))];
+  const out = git(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  if (out.status !== 0) return [];
+  const entries = String(out.stdout || '').split('\0').filter(Boolean);
+  const files = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (e[0] === 'R' || e[0] === 'C') i++; // the old name of a rename follows
+    files.push(e.slice(3));
   }
-  if (existsSync(join(cwd, '01-TOOLS'))) tops.add('01-TOOLS');
-  if (existsSync(join(cwd, '02-DOCS'))) tops.add('02-DOCS');
-  const present = [...tops].filter((top) => existsSync(join(cwd, top))).sort();
-  if (!present.length) return [];
-  const ignored = new Set(String(git(cwd, ['check-ignore', '--', ...present]).stdout || '')
-    .split('\n').map((line) => line.trim().replace(/\/$/, '')).filter(Boolean));
-  return present.filter((top) => !ignored.has(top));
+  return [...new Set(files)].filter((f) => owned.some((o) => (o.endsWith('/') ? f.startsWith(o) : f === o))).sort();
+}
+
+/** The one command that commits exactly these files, quoted for a POSIX shell when needed. */
+export function harnessCommitCommand(files, { emoji = true } = {}) {
+  const q = (f) => (/^[\w./@+-]+$/.test(f) ? f : `'${f.replaceAll("'", `'"'"'`)}'`);
+  return `git add -- ${files.map(q).join(' ')} && git commit -m "${emoji ? '🔧 ' : ''}chore: add the rsc harness"`;
 }
 
 /**
@@ -56,18 +62,17 @@ export function harnessCommitPaths(cwd, plan) {
 export function nextStepLines({ cwd, plan, targetLabels, emoji = true }) {
   const software = ['software', 'mixed'].includes(plan.record?.projectKind);
   const repo = git(cwd, ['rev-parse', '--show-toplevel']).status === 0;
-  const paths = repo ? harnessCommitPaths(cwd, plan) : [];
-  const message = `${emoji ? '🔧 ' : ''}chore: add the rsc harness`;
+  const files = repo ? harnessCommitFiles(cwd, plan) : [];
   const commit = !repo
     ? 'Put this folder under git (`git init`) and commit the harness files, so your first change is reviewed on its own.'
-    : paths.length
-      ? `Commit the harness files on their own, before your first change: git add ${paths.join(' ')} && git commit -m "${message}"`
+    : files.length
+      ? `Commit the harness files on their own, before your first change: ${harnessCommitCommand(files, { emoji })}`
       : 'Commit the harness files on their own, before your first change (check `git status`).';
   const assistants = targetLabels.length ? targetLabels.join(' or ') : 'your assistant';
   return [
     'Next steps:',
     `  1. ${commit}`,
     `  2. Open ${assistants} in this folder (restart it if it is already open, so it loads the skills).`,
-    `  3. Ask for a first small task in your own words, e.g. ${software ? '"add a health-check endpoint with a test"' : '"write a first wiki page about this project"'}; rsc keeps its notes in 02-DOCS/.`,
+    `  3. Ask for a first small task in your own words, e.g. ${software ? '"add input validation to one endpoint, with a test"' : '"write a first wiki page about this project"'}; rsc keeps its notes in 02-DOCS/.`,
   ];
 }

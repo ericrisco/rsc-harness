@@ -28,7 +28,7 @@ import {
   normalizeOnboarding, missingOnboardingFields, scanProject,
   buildOnboardingPlan, decodeGoal, encodeGoal, identifyPlan, recommendDeferredComponents,
 } from './lib/onboarding.js';
-import { ONBOARDING_REQUIRED_HINT, constitutionPendingLine, nextStepLines, planAgentLines } from './lib/onboarding-text.js';
+import { ONBOARDING_REQUIRED_HINT, constitutionPendingLine, harnessCommitCommand, nextStepLines, planAgentLines } from './lib/onboarding-text.js';
 import { applyAcceptedOnboarding, verifyOnboarding, ensureHarnessSkeleton, harnessReadiness } from './lib/onboarding-apply.js';
 import { CONSTITUTION_PATH, constitutionIsDraft, ensureConstitutionDraft } from './lib/constitution-draft.js';
 
@@ -1380,13 +1380,22 @@ async function main() {
       const texts = S.changeText(root, from, paths);
       const details = S.changeDetails(root, from, paths);
       const r = { ...K.assess(paths, cfg, texts, details), policySource: policy.source, ...(against ? { base: against } : {}) };
-      // F12 — files of an install whose .rsc.json is not committed yet: named, with their weight.
-      const fresh = r.tier >= 2 ? K.uncommittedHarnessPaths(root, paths) : [];
-      if (fresh.length) {
-        const rest = paths.filter((p) => !fresh.includes(p));
-        const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([p]) => rest.includes(p)));
-        const tierWithout = rest.length ? K.assess(rest, cfg, pick(texts), pick(details)).tier : 0;
-        r.uncommittedHarness = { paths: fresh, tierWithout, onlyCause: tierWithout < 2 };
+      // F12 — files of an install whose .rsc.json is not committed yet, and only those byte-for-byte
+      // what this package installs (never a list read from the editable .rsc.json): named, with their weight.
+      if (r.tier >= 2 && paths.includes('.rsc.json')) {
+        const { verifiedInstallFiles } = await import('./lib/install-reference.js');
+        const { files: fresh, commitFiles } = await verifiedInstallFiles(root, paths);
+        if (fresh.length) {
+          const rest = paths.filter((p) => !fresh.includes(p));
+          const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([p]) => rest.includes(p)));
+          const tierWithout = rest.length ? K.assess(rest, cfg, pick(texts), pick(details)).tier : 0;
+          // The commit also carries .rsc.json, the .gitignore rsc edited and the harness documents: rsc
+          // wrote them, but they never match a reference byte for byte, so they stay in the change.
+          r.uncommittedHarness = {
+            paths: fresh, tierWithout, onlyCause: tierWithout < 2,
+            command: harnessCommitCommand([...new Set([...commitFiles, ...fresh])].sort(), { emoji: !emojiOff(root) }),
+          };
+        }
       }
       say(argv.includes('--json') ? JSON.stringify(r, null, 2) : K.render(r));
       return;

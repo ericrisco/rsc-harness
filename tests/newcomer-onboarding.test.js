@@ -45,8 +45,9 @@ const smallRecord = { technicalLevel: 'technical', projectKind: 'software', goal
 const ARGS = ['onboard', '--technical-level', 'technical', '--project-kind', 'software', '--goal', 'Small tasks API',
   '--software-scope', 'small', '--workflow', 'main', '--target', 'claude'];
 
-function onboarded() {
+function onboarded(prepare = () => {}) {
   const cwd = tasksApi();
+  prepare(cwd);
   const preview = run(cwd, ARGS);
   const id = /--accept-plan ([a-f0-9]{64})/.exec(preview.stdout)?.[1];
   assert.ok(id, preview.stdout + preview.stderr);
@@ -161,6 +162,22 @@ test('F10 · the printed commit command works as printed and leaves the tree cle
   git(cwd, 'add', ...command.split(' '));
   git(cwd, 'commit', '-q', '-m', 'add the rsc harness');
   assert.equal(git(cwd, 'status', '--porcelain'), '', 'every file the install wrote was committed');
+});
+
+// N04 (re-test 2026-12-20): `git add … 02-DOCS` swept a feature document the person had started into
+// the harness commit. The command names the files rsc wrote, one by one.
+test('F10 · the commit command names only the files rsc wrote, never the person\'s own work', () => {
+  const { cwd, applied } = onboarded((dir) => {
+    mkdirSync(join(dir, '02-DOCS', 'wiki', 'ftd'), { recursive: true });
+    writeFileSync(join(dir, '02-DOCS', 'wiki', 'ftd', 'my-feature.md'), '# in progress\n');
+  });
+  const command = /(git add -- [^\n]*? && git commit -m "[^"]*")/.exec(applied.stdout)?.[1];
+  assert.ok(command, applied.stdout);
+  assert.doesNotMatch(command, /my-feature|git add -- [^&]*\b02-DOCS (?!\S)/);
+  assert.match(command, /02-DOCS\/wiki\/harness\/installation-plan\.md/);
+  assert.match(applied.stdout, /"add input validation to one endpoint, with a test"/, 'an example that assumes nothing exists');
+  execFileSync('sh', ['-c', command], { cwd, stdio: 'ignore' });
+  assert.equal(git(cwd, 'status', '--porcelain'), '?? 02-DOCS/wiki/ftd/\n', 'only the person\'s document is left');
 });
 
 test('F10 · outside git, the first step says to put the folder under git', () => {

@@ -6,8 +6,6 @@
 // Spec: 02-DOCS/wiki/sdd/specs/asdd-v4.md.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { NESTED_WORKTREES, RISK_TABLE, SELLO_STATE_PATHS, classifyChange, lensesRequired, readEffectiveConfig, trunkRef } from '../../targets/sello.mjs';
 
 function git(root, args) {
@@ -62,24 +60,6 @@ export function assess(paths, cfg = null, texts = {}, details = {}) {
   };
 }
 
-// What a fresh `rsc onboard` writes, read from the accepted plan in `.rsc.json`. Returned only while
-// `.rsc.json` itself is not committed: then these files are the install, not the person's change.
-// E2E 2026-12-19 (F12): the first `rsc risk` after onboarding said tier 2 — harness, secrets, three
-// reviewers, «write the spec now» — for a two-test endpoint, because the harness files were still
-// uncommitted, and nothing said so. They keep their tier (the harness class is a floor, P7); the
-// output names them as the cause and says what to do.
-export function uncommittedHarnessPaths(root, paths) {
-  const manifest = join(root, '.rsc.json');
-  if (!existsSync(manifest) || !paths.includes('.rsc.json')) return [];
-  if (git(root, ['cat-file', '-e', 'HEAD:.rsc.json']) !== null) return [];
-  let plan = null;
-  try { plan = JSON.parse(readFileSync(manifest, 'utf8'))?.onboarding?.plan || null; } catch { /* unreadable: the fixed set only */ }
-  const owned = [...new Set(['.rsc.json', '.rsc/', '01-TOOLS/.gitignore', '01-TOOLS/_TEMPLATE/',
-    ...(Array.isArray(plan?.governedPaths) ? plan.governedPaths : []),
-    ...(Array.isArray(plan?.floorPaths) ? plan.floorPaths : [])].map(String))];
-  return paths.filter((p) => owned.some((o) => (o.endsWith('/') ? p.startsWith(o) : p === o)));
-}
-
 const HIGH_CLASSES = new Set(RISK_TABLE.filter((row) => row.tier >= 2).map((row) => row.class));
 
 /** The paths that put a change at tier 2, by the class that did it. */
@@ -100,7 +80,10 @@ function whyLine(r) {
 }
 
 export function render(r) {
-  const top = Object.entries(r.paths).filter(([, c]) => r.tier === 0 || c !== 'docs');
+  // Docs are left out of the list when something heavier is there, but never when the change is being
+  // explained as install files: then every path is listed, so the counts match what is shown (N03).
+  const installed = new Set(r.uncommittedHarness?.paths || []);
+  const top = Object.entries(r.paths).filter(([p, c]) => r.tier === 0 || c !== 'docs' || installed.size);
   return [
     `tier ${r.tier}`,
     `classes: ${r.classes.join(', ') || 'none'}`,
@@ -108,17 +91,21 @@ export function render(r) {
     `human approval: ${r.humanApproval ? 'required' : 'not required'}`,
     ...(r.base ? [`base: ${r.base}`] : []),
     ...whyLine(r),
-    ...(r.uncommittedHarness?.onlyCause
-      ? [`harness not committed: ${r.uncommittedHarness.paths.length} of these files are the rsc install, and .rsc.json is not in git yet. They are what makes this tier 2; your change alone is tier ${r.uncommittedHarness.tierWithout}. Commit the harness files first, on their own (the command \`rsc onboard\` printed under "Next steps"), then run \`npx @ericrisco/rsc risk\` again.`]
-      : r.uncommittedHarness?.paths.length
-        ? [`harness not committed: ${r.uncommittedHarness.paths.length} of these files are the rsc install (.rsc.json is not in git yet). Commit them first, on their own, so the next \`rsc risk\` reads only your change.`]
-        : []),
+    // F12/N03/N04 — files byte-for-byte what rsc installed (scripts/lib/install-reference.js), named
+    // with the exact command that commits them. They keep their tier: only the message changes, and
+    // only when they are the whole reason for tier 2.
+    ...(r.uncommittedHarness ? [
+      r.uncommittedHarness.onlyCause
+        ? `harness not committed: .rsc.json is not in git yet, and the ${r.uncommittedHarness.paths.length} file(s) marked "rsc install" below are exactly what rsc installed. They are what makes this tier 2; your change alone is tier ${r.uncommittedHarness.tierWithout}. Commit them first, on their own, then run \`npx @ericrisco/rsc risk\` again:`
+        : `harness not committed: .rsc.json is not in git yet, and the ${r.uncommittedHarness.paths.length} file(s) marked "rsc install" below are exactly what rsc installed. Commit them first, on their own, so the next \`rsc risk\` reads only your change:`,
+      `  ${r.uncommittedHarness.command}`,
+    ] : []),
     ...(r.escalate && !r.uncommittedHarness?.onlyCause ? ['escalate: asdd — tier 2 needs a spec linked to this branch (`branch: <name>` in its frontmatter) that passes `npx @ericrisco/rsc spec gate`; push and PR are refused until it exists. Write it now, before more code.'] : []),
     ...(r.policySource ? [`policy: ${r.policySource}`] : []),
     ...(r.rules || []).map(r => `  rule: ${r.class} in ${r.path}: ${r.because}`),
     ...(r.configError ? [`config ignored: ${r.configError}`] : []),
     ...(r.content || []).slice(0, 10).map((h) => `  content: ${h.class} in ${h.path} ("${h.match}")`),
-    ...top.slice(0, 20).map(([p, c]) => `  ${c.padEnd(10)} ${p}`),
-    ...(top.length > 20 ? [`  … ${top.length - 20} more`] : []),
+    ...top.slice(0, 40).map(([p, c]) => `  ${c.padEnd(10)} ${p}${installed.has(p) ? '   (rsc install)' : ''}`),
+    ...(top.length > 40 ? [`  … ${top.length - 40} more`] : []),
   ].join('\n');
 }

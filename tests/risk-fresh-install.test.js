@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from './helpers/scratch.js';
 import { join } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -8,6 +8,8 @@ import { spawnSync, execFileSync } from 'node:child_process';
 // F12 (E2E 2026-12-19, «Álex»): right after onboarding, the first `rsc risk` on a two-test endpoint
 // said tier 2 — harness, secrets, three reviewers, «write the spec now» — because the harness files
 // rsc had just written were not committed yet, and `01-TOOLS/_TEMPLATE/.env.example` read as a secret.
+// Round 2 (review): only files byte-for-byte what the package installs may be set aside — never a list
+// from the editable .rsc.json, and never by relaxing the secrets row for every .env.example.
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const CLI = join(ROOT, 'scripts/rsc.js');
@@ -50,23 +52,34 @@ function onboarded() {
   return { cwd, preview, applied };
 }
 
+const installed = (stdout) => stdout.split('\n').filter((l) => l.endsWith('(rsc install)')).map((l) => l.trim().split(/\s+/)[1]);
+const commitCommand = (stdout) => /^ {2}(git add -- .* && git commit -m .*)$/m.exec(stdout)?.[1];
+
 test('F12 · the first rsc risk names the uncommitted harness as the cause of tier 2, and the change alone', () => {
-  const { cwd, applied } = onboarded();
+  const { cwd } = onboarded();
   writeFileSync(join(cwd, 'src', 'app.ts'), 'export const app = 2;\nexport const tasks = [];\n');
+  mkdirSync(join(cwd, '02-DOCS', 'wiki', 'ftd'), { recursive: true });
+  writeFileSync(join(cwd, '02-DOCS', 'wiki', 'ftd', 'post-tasks.md'), '# POST /tasks\n');
   const out = run(cwd, ['risk']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^tier 2$/m);
   assert.match(out.stdout, /^why tier 2: harness in \.claude\//m);
-  assert.match(out.stdout, /harness not committed: .*your change alone is tier 1\. Commit the harness files first/);
+  const files = installed(out.stdout);
+  // N03: the count said is the count listed, and the rsc template is install, not a secret of the person.
+  assert.match(out.stdout, new RegExp(`the ${files.length} file\\(s\\) marked "rsc install" below`));
+  for (const f of ['.claude/settings.json', '.claude/rsc-bootstrap.mjs', '01-TOOLS/_TEMPLATE/.env.example']) assert.ok(files.includes(f), f);
+  assert.match(out.stdout, /your change alone is tier 1\. Commit them first, on their own/);
   assert.doesNotMatch(out.stdout, /Write it now, before more code/, 'no spec demanded for a harness that is only uncommitted');
   const json = JSON.parse(run(cwd, ['risk', '--json']).stdout);
   assert.equal(json.uncommittedHarness.onlyCause, true);
   assert.equal(json.uncommittedHarness.tierWithout, 1);
 
-  // Committed on their own, as step 1 says: the change reads as what it is.
-  const command = /git add ([^\n]*?) && git commit/.exec(applied.stdout)?.[1];
-  git(cwd, 'add', ...command.split(' '));
-  git(cwd, 'commit', '-q', '-m', 'add the rsc harness');
+  // N04: risk repeats the exact command, and it commits rsc's files only — not the person's FTD doc.
+  const command = commitCommand(out.stdout);
+  assert.ok(command, out.stdout);
+  assert.doesNotMatch(command, /ftd\/post-tasks\.md|src\/app\.ts/);
+  execFileSync('sh', ['-c', command], { cwd, stdio: 'ignore' });
+  assert.match(git(cwd, 'status', '--porcelain'), /\?\? 02-DOCS\/wiki\/ftd\//, 'the feature document is still the person\'s to commit');
   const after = run(cwd, ['risk']).stdout;
   assert.match(after, /^tier 1$/m, after);
   assert.doesNotMatch(after, /harness not committed/);
@@ -78,15 +91,46 @@ test('F12 · an uncommitted harness never hides a real tier-2 change', () => {
   writeFileSync(join(cwd, 'migrations', '001.sql'), 'create table t (id int);\n');
   const out = run(cwd, ['risk']).stdout;
   assert.match(out, /^tier 2$/m);
-  assert.match(out, /harness not committed: \d+ of these files are the rsc install/);
+  assert.match(out, /harness not committed: /);
   assert.match(out, /escalate: asdd/, 'the migration still asks for its spec');
 });
 
-test('F12 · an .env.example template is not a secret by name; a real .env and a key inside a template are', async () => {
-  const { classifyRisk, classifyChange } = await import('../targets/sello.mjs');
-  for (const p of ['01-TOOLS/_TEMPLATE/.env.example', '.env.sample', 'config/.env.template']) {
-    assert.notEqual(classifyRisk([p]).classes[p], 'secrets', p);
+// Review round 2: the set of install files may never come from the editable .rsc.json, and a file
+// counts as install only if it is byte-for-byte what the package installs.
+test('F12 · a weakened .claude/settings.json is the person\'s change: full tier and the escalate line', () => {
+  const { cwd } = onboarded();
+  const path = join(cwd, '.claude', 'settings.json');
+  const settings = JSON.parse(readFileSync(path, 'utf8'));
+  settings.permissions = { allow: ['Bash(*)'] };
+  settings.hooks = {};
+  writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
+  // And .rsc.json claims it as its own: it must not matter.
+  const manifest = JSON.parse(readFileSync(join(cwd, '.rsc.json'), 'utf8'));
+  manifest.onboarding.plan.governedPaths.push('src/');
+  writeFileSync(join(cwd, '.rsc.json'), JSON.stringify(manifest));
+  writeFileSync(join(cwd, 'src', 'app.ts'), 'export const app = 2;\n');
+  const out = run(cwd, ['risk']).stdout;
+  assert.match(out, /^tier 2$/m);
+  assert.ok(!installed(out).includes('.claude/settings.json'), out);
+  assert.ok(!installed(out).includes('src/app.ts'), out);
+  assert.doesNotMatch(out, /your change alone is tier/);
+  assert.match(out, /escalate: asdd/);
+});
+
+test('F12 · a key pasted into rsc\'s .env.example template is not install: secrets, tier 2, escalate', () => {
+  const { cwd } = onboarded();
+  const path = join(cwd, '01-TOOLS', '_TEMPLATE', '.env.example');
+  writeFileSync(path, `${readFileSync(path, 'utf8')}DB=postgres://app:${'hunter' + '2'}@db.internal/app\n`);
+  const out = run(cwd, ['risk']).stdout;
+  assert.match(out, /^tier 2$/m);
+  assert.ok(!installed(out).includes('01-TOOLS/_TEMPLATE/.env.example'), out);
+  assert.match(out, /secrets\s+01-TOOLS\/_TEMPLATE\/\.env\.example$/m);
+  assert.match(out, /escalate: asdd/);
+});
+
+test('F12 · by name, every .env file is still a secret: templates are not relaxed', async () => {
+  const { classifyRisk } = await import('../targets/sello.mjs');
+  for (const p of ['.env', '.env.local', '.env.example', '.env.sample', 'config/.env.template', '01-TOOLS/_TEMPLATE/.env.example']) {
+    assert.equal(classifyRisk([p]).classes[p], 'secrets', p);
   }
-  for (const p of ['.env', '.env.local', '.env.production', 'docs/.env']) assert.equal(classifyRisk([p]).classes[p], 'secrets', p);
-  assert.equal(classifyChange(['.env.example'], { '.env.example': 'STRIPE=' + 'sk_' + 'live_' + '0123456789abcdefABCD' }).tier, 2);
 });
