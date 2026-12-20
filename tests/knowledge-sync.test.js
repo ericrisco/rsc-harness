@@ -9,6 +9,10 @@ import {
 } from '../targets/knowledge-sync.mjs';
 
 process.env.RSC_KNOWLEDGE_SYNC_FOREGROUND = '1';
+// The notes to the person follow the project language (profile, then locale, English by default).
+// Most tests here were written against the Spanish wording; this pins it so they keep testing it.
+process.env.RSC_LANG = 'es';
+const EN = { ...process.env, RSC_LANG: 'en' };
 
 // Knowledge sync is on by default, so these tests are mostly about what it must NOT do: touch the
 // default branch, push code, push the profile, push somebody's unpushed work, overwrite a file you are
@@ -415,13 +419,16 @@ test('ks40 · an install puts the module next to the adapter, and the CLI switch
   assert.ok(existsSync(join(eric, '.rsc', 'knowledge-sync.mjs')), 'the adapter imports it: missing, the memory breaks too');
   assert.equal(inactiveReason(eric), null, 'on by default after an install');
 
-  const cli = (...args) => execFileSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), ...args],
-    { cwd: eric, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const cli = (...args) => {
+    const opts = typeof args.at(-1) === 'object' ? args.pop() : {};
+    return execFileSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), ...args],
+      { cwd: eric, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+  };
   cli('knowledge-sync', 'off');
   assert.ok(existsSync(join(eric, '.rsc', OPT_OUT)));
   assert.deepEqual(readManifest(eric).optOuts, ['knowledge-sync'], 'a project decision travels in .rsc.json');
   assert.equal(JSON.parse(cli('knowledge-sync', 'status', '--json')).reason, 'opted-out');
-  assert.match(cli('knowledge-sync', 'status'), /^Knowledge sync is not running here: it is turned off for this project/);
+  assert.match(cli('knowledge-sync', 'status', { env: EN }), /^Knowledge sync is not running here: it is turned off for this project/);
   cli('knowledge-sync', 'on');
   assert.equal(existsSync(join(eric, '.rsc', OPT_OUT)), false);
   assert.deepEqual(readManifest(eric).optOuts, []);
@@ -434,19 +441,77 @@ test('ks65 · status says in one line what is waiting, from whom, and what of yo
   const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
   const { eric, ana } = team();
   quiet(eric);
-  assert.match(knowledgeSummary(eric), /^Knowledge sync is on: nothing waiting in either direction/);
+  const summary = () => knowledgeSummary(eric, { env: EN });
+  assert.match(summary(), /^Knowledge sync is on: nothing waiting in either direction/);
   write(ana, '02-DOCS/wiki/convenciones.md', 'tabs\n');
   turn(ana);
   work(eric, 'fetch');
-  assert.equal(knowledgeSummary(eric).replace(/ \(last fetch [^)]*\)\.$/, '.'),
+  assert.equal(summary().replace(/ \(checked [^)]*\)\.$/, '.'),
     'Knowledge sync: 1 change from Ana waiting on rsc/knowledge (02-DOCS/wiki/convenciones.md); it comes into this branch with your next message.');
   write(eric, '02-DOCS/wiki/mia.md', 'mine\n');
-  assert.match(knowledgeSummary(eric), /1 file of yours goes up when the turn ends/);
+  assert.match(summary(), /1 file of yours goes up when the turn ends/);
   message(eric);
-  assert.doesNotMatch(knowledgeSummary(eric), /waiting on rsc\/knowledge/, 'brought in: nothing left waiting');
+  assert.doesNotMatch(summary(), /waiting on rsc\/knowledge/, 'brought in: nothing left waiting');
   const cli = execFileSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), 'knowledge-sync', 'status'],
-    { cwd: eric, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    { cwd: eric, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: EN });
   assert.equal(cli.trim().split('\n').length, 1, 'one line');
+});
+
+// E2E 2026-12-19 (F43, second look): Laia's note was already on the remote, and `status` said
+// "nothing waiting" because it only read the last fetch, which had not run yet. Status checks the
+// remote first, with a short timeout.
+test('ks66 · status checks the remote itself: a teammate\'s change is seen without an earlier fetch', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, clone } = team();
+  quiet(eric);
+  const laia = clone('laia', 'Laia');
+  write(laia, '02-DOCS/wiki/despliegue.md', 'how we deploy\n');
+  turn(laia);
+  const said = knowledgeSummary(eric, { env: EN });
+  assert.match(said, /1 change from Laia waiting on rsc\/knowledge \(02-DOCS\/wiki\/despliegue\.md\)/, said);
+  assert.match(said, /\(checked \d{4}-\d\d-\d\d \d\d:\d\d UTC\)\.$/, 'the time of the check that just ran');
+  assert.ok(state(eric).lastChecked > Date.now() - 60_000, 'the check is recorded');
+});
+
+// Offline, "nothing waiting" was a guess. It says it could not check, and when it last could.
+test('ks67 · offline, status says it could not check and when it last did, never "nothing waiting"', async () => {
+  const { knowledgeSummary, knowledgeStatus } = await import('../targets/knowledge-sync.mjs');
+  const { eric, tmp } = team();
+  quiet(eric);
+  knowledgeSummary(eric, { env: EN }); // one check that reaches the remote
+  const before = state(eric).lastChecked;
+  git(eric, 'remote', 'set-url', 'origin', join(tmp, 'gone.git'));
+  const said = knowledgeSummary(eric, { env: EN });
+  assert.match(said, /^Knowledge sync: could not check the remote \(offline\); last checked \d{4}-\d\d-\d\d \d\d:\d\d UTC\./, said);
+  assert.doesNotMatch(said, /nothing waiting/);
+  assert.equal(state(eric).lastChecked, before, 'a failed check is not a check');
+  const fresh = team();
+  git(fresh.eric, 'remote', 'set-url', 'origin', join(fresh.tmp, 'gone.git'));
+  assert.match(knowledgeSummary(fresh.eric, { env: EN }), /could not check the remote \(offline\); never checked from this machine/);
+  assert.equal(knowledgeStatus(eric, { remote: 'offline' }).remote, 'offline');
+});
+
+// N07: the status was English and the hook notes Spanish in the same session. One language, chosen
+// like every other rsc note: the profile, then the locale, English by default.
+test('ks68 · the notes to the person speak one language: English by default, Spanish when the project says so', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, ana } = team();
+  const saved = process.env.RSC_LANG;
+  delete process.env.RSC_LANG;
+  try {
+    const announced = onRequest(eric, { spawnFetch: false });
+    assert.match(announced, /Knowledge sync is on: what you change in 01-TOOLS\//, announced);
+    assert.doesNotMatch(announced, /sincronización|rama|equipo/);
+    write(ana, '02-DOCS/wiki/a.md', 'a\n');
+    turn(ana);
+    const said = message(eric);
+    assert.match(said, /Brought in 1 knowledge file \(from Ana: 02-DOCS\/wiki\/a\.md\)/, said);
+    assert.doesNotMatch(said, /Traídos|de Ana/);
+    assert.match(git(eric, 'log', '-1', '--format=%s'), /docs\(auto\): sync desde rsc\/knowledge/, 'commit subjects do not change');
+
+    write(eric, '02-DOCS/wiki/harness/user-profile.md', '---\nlanguage: es\n---\n');
+    assert.match(knowledgeSummary(eric, { env: {} }), /^Sincronización del conocimiento/);
+  } finally { process.env.RSC_LANG = saved; }
 });
 
 test('ks41 · wired apart from the memory: its own entries, removable without touching the memory', async () => {

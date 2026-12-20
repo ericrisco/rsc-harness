@@ -74,10 +74,13 @@ export const trunkClosed = (root) => trunkPolicy(root).closed;
 /**
  * The language for the notes rsc prints to a person: 'es' or 'en'. The profile's `language:`
  * frontmatter field when there is one, then the locale the assistant runs under, and English when
- * neither says. One language per message: the team banner, the rescue and relocation notes and the
- * knowledge-sync notes all ask here, so they never mix (E2E 2026-12-19, N05/N07).
+ * neither says. `RSC_LANG=es|en` overrides all three. One language per message: the team banner, the
+ * rescue and relocation notes and the knowledge-sync notes all ask here, so they never mix (E2E
+ * 2026-12-19, N05/N07).
  */
 export function messageLanguage(root, env = process.env) {
+  const forced = String(env.RSC_LANG || '').toLowerCase();
+  if (forced === 'es' || forced === 'en') return forced;
   try {
     const profile = readFileSync(join(root, '02-DOCS', 'wiki', 'harness', 'user-profile.md'), 'utf8');
     const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(profile)?.[1] || '';

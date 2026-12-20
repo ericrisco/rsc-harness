@@ -1050,9 +1050,11 @@ async function main() {
         return;
       }
       if (sub === 'status') {
-        const { knowledgeStatus, knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
-        // F43 — one line for a person; the object for programs, with --json.
-        return void say(argv.includes('--json') ? JSON.stringify(knowledgeStatus(root), null, 2) : knowledgeSummary(root));
+        const { checkRemote, knowledgeStatus, knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+        // F43 — one line for a person; the object for programs, with --json. Both ask the remote
+        // first (a few seconds at most), so "nothing waiting" is never a guess.
+        if (!argv.includes('--json')) return void say(knowledgeSummary(root));
+        return void say(JSON.stringify(knowledgeStatus(root, { remote: checkRemote(root) }), null, 2));
       }
       say('Use: npx @ericrisco/rsc knowledge-sync on|off|status [--json]');
       process.exitCode = 2;
