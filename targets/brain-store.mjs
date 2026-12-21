@@ -358,6 +358,8 @@ const partTexts = (root, rec) => {
 
 async function pull(ctx) {
   const { root, s, client } = ctx;
+  // A copy from before pages kept their date takes it from the last index once, before this one replaces it.
+  for (const rec of Object.values(s.files)) for (const p of rec.pages) if (!('at' in p)) p.at = s.items[p.address]?.updatedAt;
   const idx = await client.index(ctx.full ? null : s.stamp, s.items);
   ctx.online = true;
   if (idx.unchanged) return;
@@ -372,8 +374,7 @@ async function pull(ctx) {
     const page = k?.rec.pages[k.i];
     // The same revision with another date is a page rewritten in place: a purge takes text out that way.
     // The date kept is the one of the text brought here, so a turn that could not bring it asks again.
-    const seen = page && ('at' in page ? page.at : s.items[i.address]?.updatedAt);
-    const redone = seen && i.updatedAt && seen !== i.updatedAt;
+    const redone = page?.at && i.updatedAt && page.at !== i.updatedAt;
     if (page) { if (page.rev !== i.revision || page.address !== i.address || redone) want.push(i.address); continue; }
     if (i.status === 'retired' || s.ignored[i.id] === i.revision) continue;
     want.push(i.address);
@@ -1022,6 +1023,8 @@ export async function sync(root, { pushing = true, wait = 0, patience = 0, deadl
     const client = given || brainClient({ url: c.url, brain: c.brain, env, timeout, patience, deadline, fetchImpl });
     const ctx = { root, s, client, did: emptyDid(), refused: new Map(), alternative: new Set(), coming: new Map(), now, recheck, full, accept };
     let error = null;
+    // What waited to go up and no longer waits is not kept two weeks: it may hold text Brain took out.
+    const waiting = Object.values(s.unsent || {});
     try {
       remember(root, s);
       writeState(root, s);
@@ -1038,6 +1041,7 @@ export async function sync(root, { pushing = true, wait = 0, patience = 0, deadl
       s.lastOk = new Date().toISOString();
       s.lastError = null;
       s.outage = null;
+      forget(root, s, waiting);
       sweepBases(root, s);
     } catch (e) {
       error = e;

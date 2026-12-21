@@ -350,3 +350,46 @@ test('text purged in Brain leaves the copies kept here at once, and a calm turn 
   assert.equal(brain.reads, reads);
   assert.equal(p.read('contactos.md'), 'Preguntad al equipo.\n');
 });
+
+test('a purge that meets an edit not yet sent never puts the text back in Brain', async (t) => {
+  const { project, brain } = await lab(t);
+  const p = project({ 'contactos.md': 'Llamar a Paco, DNI 12345678Z\n' }); await p.connect(); p.git('commit', '-qm', 'x'); await p.sync();
+  brain.down = true; p.write('contactos.md', 'Llamar a Paco, DNI 12345678Z\nOtra nota\n'); await p.sync();
+  brain.down = false;
+  brain.rewrite('contactos', brain.page('contactos').body.replace('Llamar a Paco, DNI 12345678Z', 'Preguntad al equipo.'));
+  await p.request(); const r = await p.sync(); await p.sync();
+  assert.doesNotMatch(brain.page('contactos').body, /12345678Z/);
+  assert.ok(p.state().files['contactos.md'].conflict || !/12345678Z/.test(p.read('contactos.md')), JSON.stringify(r));
+});
+
+test('a copy from before pages kept their date still brings a purge it first saw torn', async (t) => {
+  const { project, brain } = await lab(t);
+  const filler = (n) => Array.from({ length: n }, (_, i) => `linea ${i} ${'x'.repeat(60)}`).join('\n') + '\n';
+  const p = project({ 'grande.md': filler(1500) + 'Llamar a Paco, DNI 12345678Z\n' + filler(1500) });
+  await p.connect(); p.git('commit', '-qm', 'x'); await p.sync();
+  const file = join(p.root, '.rsc/brain/state.json');
+  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  const strip = (o) => { if (Array.isArray(o)) o.forEach(strip); else if (o && typeof o === 'object') { if (Array.isArray(o.pages)) for (const x of o.pages) if (x && typeof x === 'object') delete x.at; Object.values(o).forEach(strip); } };
+  strip(raw); writeFileSync(file, JSON.stringify(raw));
+  const pages = p.state().files['grande.md']?.pages;
+  if (!pages) return t.skip('state is sealed and cannot be edited by hand here');
+  assert.ok(pages.every((x) => !('at' in x)));
+  const holder = pages.find((x) => brain.page(x.address).body.includes('12345678Z'));
+  brain.rewrite(holder.address, brain.page(holder.address).body.replace('Llamar a Paco, DNI 12345678Z', 'Preguntad al equipo.'));
+  const at = Date.parse(brain.page(holder.address).updatedAt);
+  await p.sync({ now: () => at + 5_000 });
+  await p.sync({ now: () => at + 3_600_000 });
+  assert.doesNotMatch(p.read('grande.md'), /12345678Z/);
+});
+
+test('an edit that waited and met a purge leaves no copy of the purged text once it goes up', async (t) => {
+  const { project, brain } = await lab(t);
+  const p = project({ 'contactos.md': 'Llamar a Paco, DNI 12345678Z\n\nnotas\n' }); await p.connect(); p.git('commit', '-qm', 'x'); await p.sync();
+  brain.down = true; p.write('contactos.md', 'Llamar a Paco, DNI 12345678Z\n\nnotas\notra\n'); await p.sync();
+  brain.down = false;
+  brain.rewrite('contactos', brain.page('contactos').body.replace('Llamar a Paco, DNI 12345678Z', 'Preguntad al equipo.'));
+  await p.request(); await p.sync(); await p.sync();
+  assert.equal(p.read('contactos.md'), 'Preguntad al equipo.\n\nnotas\notra\n');
+  assert.doesNotMatch(brain.page('contactos').body, /12345678Z/);
+  assert.deepEqual(holdsText(p.root, '12345678Z'), []);
+});
