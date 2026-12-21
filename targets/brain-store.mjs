@@ -442,8 +442,16 @@ async function pull(ctx) {
     if (!problem && other && other !== id) problem = 'se llama igual que otro fichero en este sistema';
     const before = known.get(id)?.rec;
     const rewritten = before && before.pages.length === f.pages.length && f.pages.every((p, n) => before.pages[n].id === p.id && before.pages[n].rev === p.rev);
-    const old = rewritten ? [before.remote, before.served, before.local, ...(before.past || [])] : [];
-    if (!problem) { try { applyRemote(ctx, f); taken.set(fold(f.path), id); forget(root, s, old); } catch (e) { problem = e.message; } }
+    const old = rewritten ? [before.remote, before.served, before.local, s.unsent?.[f.path], ...(before.past || [])] : [];
+    if (!problem) {
+      try {
+        applyRemote(ctx, f); taken.set(fold(f.path), id);
+        // What waits to go up is now the text with the purge in it: git cannot bring the old one back.
+        const now = rewritten && s.unsent?.[f.path] && !s.files[f.path]?.conflict ? readLocal(root, f.path)?.text : undefined;
+        if (now !== undefined) s.unsent[f.path] = keep(root, now);
+        forget(root, s, old);
+      } catch (e) { problem = e.message; }
+    }
     if (problem) {
       for (const p of f.pages) s.ignored[p.id] = p.rev;
       // A file we have and cannot bring up to date does not go up either, and does not stop the others.
@@ -1023,8 +1031,6 @@ export async function sync(root, { pushing = true, wait = 0, patience = 0, deadl
     const client = given || brainClient({ url: c.url, brain: c.brain, env, timeout, patience, deadline, fetchImpl });
     const ctx = { root, s, client, did: emptyDid(), refused: new Map(), alternative: new Set(), coming: new Map(), now, recheck, full, accept };
     let error = null;
-    // What waited to go up and no longer waits is not kept two weeks: it may hold text Brain took out.
-    const waiting = Object.values(s.unsent || {});
     try {
       remember(root, s);
       writeState(root, s);
@@ -1041,7 +1047,6 @@ export async function sync(root, { pushing = true, wait = 0, patience = 0, deadl
       s.lastOk = new Date().toISOString();
       s.lastError = null;
       s.outage = null;
-      forget(root, s, waiting);
       sweepBases(root, s);
     } catch (e) {
       error = e;

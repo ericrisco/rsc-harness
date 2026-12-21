@@ -393,3 +393,14 @@ test('an edit that waited and met a purge leaves no copy of the purged text once
   assert.doesNotMatch(brain.page('contactos').body, /12345678Z/);
   assert.deepEqual(holdsText(p.root, '12345678Z'), []);
 });
+
+test('an edit made online that meets a purge goes up merged, and its own copy here holds no purged text', async (t) => {
+  const { project, brain } = await lab(t);
+  const p = project({ 'c.md': 'Uno\n\nDNI 12345678Z\n\nDos\n\nCuatro\n' }); await p.connect(); p.git('commit', '-qm', 'x'); await p.sync();
+  p.write('c.md', 'Uno\n\nDNI 12345678Z\n\nDos\n\nCuatro editado\n');
+  brain.rewrite('c', brain.page('c').body.replace('DNI 12345678Z', '[purged]'));
+  await p.sync();
+  assert.equal(p.read('c.md'), 'Uno\n\n[purged]\n\nDos\n\nCuatro editado\n');
+  assert.doesNotMatch(brain.page('c').body, /12345678Z/);
+  assert.deepEqual(holdsText(p.root, '12345678Z'), []);
+});
