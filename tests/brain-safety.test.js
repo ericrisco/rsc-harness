@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fakeBrain } from './helpers/fake-brain.js';
@@ -313,5 +313,40 @@ test('text purged in Brain leaves this copy too', async (t) => {
   const body = brain.page('contactos').body.replace('Llamar a Paco, DNI 12345678Z', 'Preguntad al equipo.');
   brain.rewrite('contactos', body);
   await p.request(); await p.sync();
+  assert.equal(p.read('contactos.md'), 'Preguntad al equipo.\n');
+});
+
+const holdsText = (root, needle) => readdirSync(join(root, '.rsc/brain/base')).filter((n) => readFileSync(join(root, '.rsc/brain/base', n), 'utf8').includes(needle));
+
+test('a purge first seen while its upload looks torn is brought later, and an edit does not send the text back', async (t) => {
+  const { project, brain } = await lab(t);
+  const filler = (n) => Array.from({ length: n }, (_, i) => `linea ${i} ${'x'.repeat(60)}`).join('\n') + '\n';
+  const p = project({ 'grande.md': filler(1500) + 'Llamar a Paco, DNI 12345678Z\n' + filler(1500) });
+  await p.connect(); p.git('commit', '-qm', 'x'); await p.sync();
+  const { pages } = p.state().files['grande.md'];
+  assert.ok(pages.length > 1);
+  const holder = pages.find((x) => brain.page(x.address).body.includes('12345678Z'));
+  brain.rewrite(holder.address, brain.page(holder.address).body.replace('Llamar a Paco, DNI 12345678Z', 'Preguntad al equipo.'));
+  const at = Date.parse(brain.page(holder.address).updatedAt);
+  await p.sync({ now: () => at + 5_000 }); // inside the window where a file still arriving looks torn
+  assert.match(p.read('grande.md'), /12345678Z/);
+  await p.sync({ now: () => at + 3_600_000 });
+  assert.doesNotMatch(p.read('grande.md'), /12345678Z/);
+  p.write('grande.md', `${p.read('grande.md')}otra linea\n`);
+  await p.sync({ now: () => at + 3_700_000 });
+  assert.ok(pages.every((x) => !brain.page(x.address).body.includes('12345678Z')));
+  assert.deepEqual(holdsText(p.root, '12345678Z'), []);
+});
+
+test('text purged in Brain leaves the copies kept here at once, and a calm turn reads nothing', async (t) => {
+  const { project, brain } = await lab(t);
+  const p = project({ 'contactos.md': 'Llamar a Paco, DNI 12345678Z\n' }); await p.connect(); p.git('commit', '-qm', 'x'); await p.sync();
+  brain.rewrite('contactos', brain.page('contactos').body.replace('Llamar a Paco, DNI 12345678Z', 'Preguntad al equipo.'));
+  await p.sync();
+  assert.equal(p.read('contactos.md'), 'Preguntad al equipo.\n');
+  assert.deepEqual(holdsText(p.root, '12345678Z'), []);
+  const reads = brain.reads;
+  await p.sync({ full: true });
+  assert.equal(brain.reads, reads);
   assert.equal(p.read('contactos.md'), 'Preguntad al equipo.\n');
 });

@@ -90,6 +90,7 @@ export async function fakeBrain({ slug = 'lab', legacy = false } = {}) {
       return [200, { stamp: s, count: items.length, items, next: null }];
     }
     if (!legacy && rest === '/wiki/read') {
+      brain.reads = (brain.reads || 0) + body.addresses.length;
       const out = { pages: [], missing: [], rest: [] };
       let size = 0;
       for (const a of body.addresses) {

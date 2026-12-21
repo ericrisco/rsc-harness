@@ -125,8 +125,19 @@ const kept = (root, id) => {
   try { const t = readFileSync(join(dirOf(root), 'base', id), 'utf8'); return sha(t) === id ? t : null; } catch { return null; }
 };
 
+const usedBases = (s) => new Set([...Object.values(s.unsent || {}), ...Object.values(s.files).flatMap((r) => [r.local, r.served, r.remote, r.asleep])]);
+
+/** Text Brain took out goes from here now, not in two weeks. Only its sum stays, to know it if git puts it back. */
+function forget(root, s, ids) {
+  const used = usedBases(s);
+  for (const id of ids) {
+    if (!/^[0-9a-f]{64}$/.test(id ?? '') || used.has(id)) continue;
+    try { unlinkSync(join(dirOf(root), 'base', id)); } catch { /* not there */ }
+  }
+}
+
 function sweepBases(root, s) {
-  const used = new Set([...Object.values(s.unsent || {}), ...Object.values(s.files).flatMap((r) => [r.local, r.served, r.remote, r.asleep])]);
+  const used = usedBases(s);
   const dir = join(dirOf(root), 'base');
   let names = [];
   try { names = readdirSync(dir); } catch { return; }
@@ -360,7 +371,9 @@ async function pull(ctx) {
     const k = known.get(i.id);
     const page = k?.rec.pages[k.i];
     // The same revision with another date is a page rewritten in place: a purge takes text out that way.
-    const redone = s.items[i.address]?.updatedAt && i.updatedAt && s.items[i.address].updatedAt !== i.updatedAt;
+    // The date kept is the one of the text brought here, so a turn that could not bring it asks again.
+    const seen = page && ('at' in page ? page.at : s.items[i.address]?.updatedAt);
+    const redone = seen && i.updatedAt && seen !== i.updatedAt;
     if (page) { if (page.rev !== i.revision || page.address !== i.address || redone) want.push(i.address); continue; }
     if (i.status === 'retired' || s.ignored[i.id] === i.revision) continue;
     want.push(i.address);
@@ -392,7 +405,7 @@ async function pull(ctx) {
     const addresses = meta ? meta.parts : multi ? k.rec.pages.slice(1).map((p) => p.address) : [];
     const pages = [];
     const chunks = [];
-    const add = (item, chunk) => { pages.push({ id: item.id, address: item.address, rev: item.revision, len: chunk.length }); chunks.push(chunk); claimed.add(item.id); };
+    const add = (item, chunk) => { pages.push({ id: item.id, address: item.address, rev: item.revision, at: byId.get(item.id)?.updatedAt, len: chunk.length }); chunks.push(chunk); claimed.add(item.id); };
     add(head ? { id: head.page.id, address: head.page.address, revision: head.page.revision } : headItem, head ? head.chunk : partsOf[0]);
     for (const a of addresses) {
       let x = fetchedAt(a);
@@ -426,7 +439,10 @@ async function pull(ctx) {
     let problem = pathProblem(f.path);
     const other = taken.get(fold(f.path));
     if (!problem && other && other !== id) problem = 'se llama igual que otro fichero en este sistema';
-    if (!problem) { try { applyRemote(ctx, f); taken.set(fold(f.path), id); } catch (e) { problem = e.message; } }
+    const before = known.get(id)?.rec;
+    const rewritten = before && before.pages.length === f.pages.length && f.pages.every((p, n) => before.pages[n].id === p.id && before.pages[n].rev === p.rev);
+    const old = rewritten ? [before.remote, before.served, before.local, ...(before.past || [])] : [];
+    if (!problem) { try { applyRemote(ctx, f); taken.set(fold(f.path), id); forget(root, s, old); } catch (e) { problem = e.message; } }
     if (problem) {
       for (const p of f.pages) s.ignored[p.id] = p.rev;
       // A file we have and cannot bring up to date does not go up either, and does not stop the others.
@@ -911,7 +927,7 @@ async function settle(ctx, plans) {
     if (s.unsent) { delete s.unsent[p.path]; if (p.from) delete s.unsent[p.from]; } // written meanwhile: the next sync sees it
     s.files[p.path] = {
       past: pastOf(p.rec),
-      pages: pages.map((x, i) => ({ id: x.id, address: x.address, rev: x.revision, len: opened[i].chunk.length })),
+      pages: pages.map((x, i) => ({ id: x.id, address: x.address, rev: x.revision, at: x.updatedAt, len: opened[i].chunk.length })),
       remote, served: remote, local,
       remoteMeta: opened[0].meta || { path: p.path, piece: false, sum: null, parts: p.pages.slice(1).map((x) => x.address) },
     };
