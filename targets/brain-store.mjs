@@ -442,12 +442,14 @@ async function pull(ctx) {
     if (!problem && other && other !== id) problem = 'se llama igual que otro fichero en este sistema';
     const before = known.get(id)?.rec;
     const rewritten = before && before.pages.length === f.pages.length && f.pages.every((p, n) => before.pages[n].id === p.id && before.pages[n].rev === p.rev);
-    const old = rewritten ? [before.remote, before.served, before.local, s.unsent?.[f.path], ...(before.past || [])] : [];
+    // Only an edit that sits in its file meets the purge there; one git took away or put to sleep is left as it was.
+    const repoint = rewritten && s.unsent?.[f.path] && !before.asleep && readLocal(root, f.path)?.text !== undefined;
+    const old = rewritten ? [before.remote, before.served, before.local, ...(repoint ? [s.unsent[f.path]] : []), ...(before.past || [])] : [];
     if (!problem) {
       try {
         applyRemote(ctx, f); taken.set(fold(f.path), id);
         // What waits to go up is now the text with the purge in it: git cannot bring the old one back.
-        const now = rewritten && s.unsent?.[f.path] && !s.files[f.path]?.conflict ? readLocal(root, f.path)?.text : undefined;
+        const now = repoint && !s.files[f.path]?.conflict ? readLocal(root, f.path)?.text : undefined;
         if (now !== undefined) s.unsent[f.path] = keep(root, now);
         forget(root, s, old);
       } catch (e) { problem = e.message; }
