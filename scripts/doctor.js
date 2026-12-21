@@ -22,6 +22,8 @@ import { projectOptOuts } from '../targets/opt-outs.js';
 import { versionReport } from './lib/versions.js';
 import { CONSTITUTION_PATH, constitutionIsDraft } from './lib/constitution-draft.js';
 import { onboardingReadiness } from './lib/onboarding-apply.js';
+import { status as knowledgeStatus } from '../targets/brain-store.mjs';
+import { lostLink } from './lib/brain-connect.js';
 
 // Gates the committed manifest says the team disarmed, still armed here. Read through the same
 // partition the installer uses, so a machine-only switch somebody's older rsc wrote into the
@@ -377,6 +379,13 @@ export function doctor({ target, home, cwd }) {
   try { report.onboarding = onboardingReadiness(root); } catch (error) {
     report.onboarding = { status: 'incomplete', missing: ['<onboarding readiness could not be read>'], pending: [], action: String(error?.message || error).slice(0, 200) };
   }
+  // Where the wiki lives. Reported, never folded into `healthy`: a server that is down is not a broken harness.
+  const wiki = knowledgeStatus(root);
+  const lost = wiki.store === 'local' ? lostLink(root) : null;
+  report.knowledge = lost
+    ? { store: 'lost', ...lost, action: 'The wiki lives in RSC Brain but .rsc.json no longer says so. Run `rsc brain connect`.' }
+    : wiki.store === 'local' ? { store: 'local' }
+      : { ...wiki, pending: wiki.pending.length, action: !wiki.connected ? 'Run `rsc brain connect` to bring the documents here.' : wiki.conflicts.length ? 'Run `rsc brain status` and settle the conflicts.' : null };
   report.healthy = report.hookWired && !report.missing.length && !missingAgents.length && !missingCommands.length
     && !report.opencodePluginsOutdated.length && !report.invalidAgentTools.length;
   return report;

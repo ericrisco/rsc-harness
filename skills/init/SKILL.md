@@ -169,6 +169,14 @@ means the user starts clean.
    Yes, or no clear answer → do nothing; it is on. No → run `npx @ericrisco/rsc emoji off`: it writes
    `.rsc/.no-emoji`, and from the next session no reply, commit or rsc message carries an emoji
    (`emoji on` undoes it). It is a project switch, recorded in `.rsc.json` on the next sync.
+7. **Where the knowledge lives.** Ask once, the project by default (`onboard` asks the same, and takes
+   `--knowledge <local|brain> --brain-url <https://…> --brain <name>`):
+   > *"¿Dónde guardo lo que aprenda de este proyecto: en el propio proyecto, o en tu servidor RSC Brain?"*
+
+   In the project, no server, or no clear answer → do nothing. A server → ask for its address and the
+   name of the brain, then run `npx @ericrisco/rsc brain connect <url> --brain <name>`. It opens the
+   browser, and the person signs in there: never ask for a key or a password in the chat. If it fails, the
+   wiki is still in the project and the command can be repeated.
 
 ### Phase 5 — HANDOFF
 

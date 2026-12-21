@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { TARGET_IDS } from '../../targets/index.js';
+import { isBrainSlug, normalizeUrl } from '../../targets/brain-client.mjs';
 import { resolveAgentNames } from '../../targets/agents.js';
 import { loadManifest, skillsForProfile } from './manifest.js';
 import { readManifest } from './manifest-file.js';
@@ -17,6 +18,8 @@ export const ONBOARDING_VALUES = Object.freeze({
   workflow: ['main', 'branches'],
   // Whether rsc may use emoji: in replies, in the commits it asks for, in its own output. `off` is `.rsc/.no-emoji`.
   emoji: ['on', 'off'],
+  // Where the wiki lives: files in the repository, or an RSC Brain with the files as a working copy.
+  knowledge: ['local', 'brain'],
 });
 
 const ignored = new Set([
@@ -67,6 +70,10 @@ export function normalizeOnboarding(raw = {}) {
   // Asked at install for every kind of project. `on` is the absence of the key, so a plan that does not
   // choose is exactly the plan it always was (same record, same id).
   const emoji = clean(raw.emoji) ? oneOf('emoji', clean(raw.emoji).toLowerCase(), ONBOARDING_VALUES.emoji) : 'on';
+  // Asked at install for every kind of project. `local` is the absence of the key: the same plan, the same id.
+  const knowledge = clean(raw.knowledge) ? oneOf('knowledge', clean(raw.knowledge).toLowerCase(), ONBOARDING_VALUES.knowledge) : 'local';
+  if (knowledge === 'brain' && !isBrainSlug(clean(raw.brain))) throw new Error('invalid brain: give the name of the brain with --brain <name> (lowercase, digits and hyphens)');
+  if (knowledge === 'brain' && !clean(raw.brainUrl)) throw new Error('invalid brain-url: give the address of your RSC Brain with --brain-url https://…');
   return {
     schemaVersion,
     technicalLevel,
@@ -75,6 +82,7 @@ export function normalizeOnboarding(raw = {}) {
     ...(needsScope ? { softwareScope } : {}),
     workflow,
     ...(emoji === 'off' ? { emoji } : {}),
+    ...(knowledge === 'brain' ? { knowledge, brainUrl: normalizeUrl(raw.brainUrl), brain: clean(raw.brain) } : {}),
     targets,
   };
 }

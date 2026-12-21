@@ -131,6 +131,17 @@ export default {
 };
 `;
 
+/** What only a project with its wiki in RSC Brain needs. Not in anybody else's `.rsc/`, nor in their plan. */
+export const BRAIN_RUNTIME = Object.freeze(['brain-store.mjs', 'brain-client.mjs', 'brain-codec.mjs']);
+
+export function installBrainRuntime(cwd = process.cwd()) {
+  let wants = false;
+  try { wants = JSON.parse(readFileSync(join(cwd, '.rsc.json'), 'utf8')).knowledge?.store === 'brain'; } catch { /* no declaration */ }
+  if (!wants) return [];
+  mkdirSync(join(cwd, '.rsc'), { recursive: true });
+  return BRAIN_RUNTIME.map((name) => { const to = join(cwd, '.rsc', name); copyFileSync(join(HERE, name), to); return to; });
+}
+
 export function knowledgeManagedPaths(target, cwd = process.cwd()) {
   if (!CONFIG[target]) return [];
   return [join(cwd, '.rsc', 'knowledge-sync.mjs'), join(cwd, '.rsc', 'trunk-policy.mjs'), join(cwd, ...CONFIG[target].split('/'))];
@@ -154,6 +165,7 @@ export function wireKnowledge(target, cwd = process.cwd()) {
   copyFileSync(join(HERE, 'knowledge-sync.mjs'), script);
   // Its sibling import: whether the default branch is closed decides if sync may commit there.
   copyFileSync(join(HERE, 'trunk-policy.mjs'), join(cwd, '.rsc', 'trunk-policy.mjs'));
+  installBrainRuntime(cwd);
   mkdirSync(dirname(configPath), { recursive: true });
   if (target === 'opencode') writeFileSync(configPath, PLUGIN);
   else {

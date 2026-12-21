@@ -140,7 +140,8 @@ test('F09 · AGENT instructions are for agents: hidden from a person at a termin
   const record = normalizeOnboarding(smallRecord);
   assert.deepEqual(planAgentLines(record, { human: true }), []);
   const agent = planAgentLines(record, { human: false });
-  assert.equal(agent.length, 3);
+  assert.equal(agent.length, 4);
+  assert.ok(agent.some((l) => /RSC Brain/.test(l) && /--knowledge brain/.test(l)), 'the agent asks where the knowledge lives');
   for (const line of agent) assert.ok(line.startsWith('AGENT: '));
 });
 

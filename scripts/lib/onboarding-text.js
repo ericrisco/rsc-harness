@@ -17,6 +17,7 @@ export function planAgentLines(record, { human }) {
   if (human) return [];
   return [
     'AGENT: ask the person «¿Quieres emoji en las respuestas, los commits y los mensajes de rsc? (sí | no; por defecto sí)». If their answer differs from the line above, generate the plan again with --emoji <on|off>.',
+    'AGENT: ask the person «¿Dónde guardo lo que aprenda de este proyecto: en el propio proyecto, o en tu servidor RSC Brain?» (local | brain; por defecto, en el proyecto). For brain ask also its address and the name of the brain, never a key. If their answer differs from the line above, generate the plan again with --knowledge brain --brain-url <https://…> --brain <name>.',
     ...(record.softwareScope ? ['AGENT: ask the person «¿Los cambios de código van directos a main, o con ramas y pull request?» (main | branches; branches is for long-lived, complex code). If their answer differs from the line above, generate the plan again with --workflow <answer>.'] : []),
     'AGENT: before accepting, read these values back to the person and check each one is what they answered.',
   ];

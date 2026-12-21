@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { applyInstall, pruneSharedBases, removeTargetInstall } from '../install-apply.js';
 import { targetPaths } from '../../targets/index.js';
 import { targetHasAgents } from '../../targets/agents.js';
 import { readState } from './state.js';
+import { BRAIN_BLOCK_START, stripBrainBlock } from './brain-ignore.js';
 import { readManifest, writeManifest } from './manifest-file.js';
 import { encodeGoal, identifyPlan } from './onboarding.js';
 import { createBackup, restoreBackup } from './backups.js';
@@ -81,8 +82,12 @@ export function digestPath(path) {
     const rows = readdirSync(path).sort().map((name) => `${name}:${digestPath(join(path, name))}`);
     return createHash('sha256').update(`dir:${rows.join('|')}`).digest('hex');
   }
+  // Connecting the wiki to a brain writes a block in `.gitignore` after the plan: a later decision, not drift.
+  if (basename(path) === '.gitignore') return createHash('sha256').update(withoutBrainBlock(readFileSync(path))).digest('hex');
   return createHash('sha256').update(readFileSync(path)).digest('hex');
 }
+
+const withoutBrainBlock = (bytes) => { const text = bytes.toString('utf8'); return text.includes(BRAIN_BLOCK_START) ? stripBrainBlock(text) : bytes; };
 
 function digestGovernedPaths(cwd, paths) {
   return Object.fromEntries((paths || [])
@@ -101,6 +106,7 @@ function recoveryCommand(plan, planId) {
     ...(record.workflow ? [`--workflow ${record.workflow}`] : []),
     // Rollback may restore an off marker: retry the accepted choice, not that local default.
     `--emoji ${record.emoji || 'on'}`,
+    ...(record.knowledge === 'brain' ? [`--knowledge brain --brain-url ${record.brainUrl} --brain ${record.brain}`] : []),
     `--target ${record.targets.join(',')}`,
     `--accept-plan ${planId}`,
   ].join(' ');
@@ -210,7 +216,9 @@ export function verifyOnboarding(cwd, plan, planId) {
     if (state.policy?.memory !== plan.policy.memory) differences.push(`${target}: memory policy differs`);
     if (state.policy?.context7 !== plan.policy.context7) differences.push(`${target}: context7 policy differs`);
   }
-  for (const name of ['user-profile.md', 'installation-plan.md', 'decisions.md']) {
+  // In a copy not connected yet the ledger is in the brain: its absence is not drift.
+  const ledgerAway = readManifest(cwd)?.knowledge?.store === 'brain' && !existsSync(join(cwd, '02-DOCS', 'wiki', 'harness', 'decisions.md'));
+  for (const name of ['user-profile.md', 'installation-plan.md', ...(ledgerAway ? [] : ['decisions.md'])]) {
     if (!existsSync(join(cwd, '02-DOCS', 'wiki', 'harness', name))) differences.push(`missing ${name}`);
   }
   const retiredPaths = retiredGovernedPaths(cwd, plan);
@@ -246,7 +254,7 @@ export function verifyOnboarding(cwd, plan, planId) {
     if (!installation.split('\n').includes(row)) differences.push(`installation plan content differs for ${decision.kind}/${decision.id}`);
   }
   const decisions = existsSync(join(docsDir, 'decisions.md')) ? readFileSync(join(docsDir, 'decisions.md'), 'utf8') : '';
-  if (!decisions.includes(`Accepted plan \`${planId}\``)) differences.push('decision ledger omits accepted plan');
+  if (!ledgerAway && !decisions.includes(`Accepted plan \`${planId}\``)) differences.push('decision ledger omits accepted plan');
   // Every planned assistant is declared; an extra one added outside the plan may be too (#278).
   if (!plan.policy.targets.every((t) => (manifest?.targets || []).includes(t))) differences.push('manifest targets differ from accepted policy');
   if (!sameSet(replaceRetired(manifest?.skills || []), acceptedSkills(plan))) differences.push('manifest skills differ from accepted policy');
@@ -352,6 +360,7 @@ export async function applyAcceptedOnboarding({ cwd = process.cwd(), plan, planI
         && existsSync(targetPaths(t, undefined, cwd).stateFile))],
       skills: [...plan.policy.skills],
       agents: [...(plan.policy.agents || [])],
+      ...(plan.record.knowledge === 'brain' ? { knowledge: { store: 'brain', url: plan.record.brainUrl, brain: plan.record.brain, ...(manifest?.knowledge?.keepGit ? { keepGit: true } : {}) } } : {}),
       onboarding: receipt,
     });
     const differences = verifyOnboarding(cwd, plan, planId);
