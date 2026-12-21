@@ -93,7 +93,7 @@ import { onRequest, onTurn } from '../../.rsc/knowledge-sync.mjs';
 const local = () => process.env.RSC_REMOTE_AGENT !== '1' && process.env.OPENCODE_REMOTE !== '1';
 const tell = (cwd) => {
   if (!local()) return '';
-  try { const said = onRequest(cwd); return said ? \`Cuéntale esto al usuario en una línea:\\n\${said}\` : ''; } catch { return ''; }
+  try { const said = onRequest(cwd); return said ? \`Tell the person this in one line, in their language:\\n\${said}\` : ''; } catch { return ''; }
 };
 const turn = (cwd) => { if (local()) { try { onTurn(cwd); } catch { /* fail open */ } } };
 

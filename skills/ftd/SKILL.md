@@ -30,6 +30,11 @@ This lane applies it: ordinary authorised change does not go through the whole c
 One per feature, in the workspace wiki under `02-DOCS/wiki/ftd/<slug>.md`. **Never inside the code
 repository**: whoever clones it should get code, not somebody else's notes in progress.
 
+That rule is for a workspace that contains code repositories (projects under a container with its own
+`02-DOCS/`). A single repository with no container — `.rsc.json` and `02-DOCS/` at the root of the code
+repo — has its wiki in that repo, so the feature document goes in that repo's `02-DOCS/wiki/ftd/`
+and is committed with the change. That is expected, not a violation.
+
 It is written **before the first change**, not after, and it holds exactly this:
 
 ```markdown
@@ -78,12 +83,12 @@ already recorded in `decisions.md`: the feature document becomes its spec input,
 
 ## Isolation
 
-Where the work runs follows the project's decision (asked at install: «main» or «ramas y PR»; rsc
+Where the work runs follows the project's decision (asked at install: "main" or "branches and PRs"; rsc
 says which on every turn) — never a branch opened on your own:
 
 - **Default branch open** (research, content, scripts, simple projects) → work straight on it. Do not
   ask about branches.
-- **Default branch closed for the agent** (long-lived code: «ramas y PR» chosen at install, CI, a
+- **Default branch closed for the agent** (long-lived code: "branches and PRs" chosen at install, CI, a
   deployment or several people) → before EACH change that writes code, ask in one line: «¿Lo hago en
   esta rama (`<current>`), en una nueva, o desbloqueo `<default branch>`?». Already on another branch
   is no exception: an unrelated change does not go into it without asking. A new branch is named by
@@ -110,7 +115,7 @@ contradicted decision) — never because the work turned out to be big.
 | --- | --- |
 | Skip the document because the change is small | The document is what survives an interruption. Write it, keep it short. |
 | Check a task off because you believe it works | Observed proof or it is not done (P10). Record the check you could not run. |
-| Write the document into the code repository | It belongs in `02-DOCS`. A clone should get code, not notes. |
+| Write the document into a code repository inside a workspace | It belongs in the workspace's `02-DOCS`. A clone should get code, not notes. A single repo's own `02-DOCS/` is the right place. |
 | Open a worktree "to be safe" | That is the chain's ceremony arriving through the back door (P7). |
 | Escalate to `asdd` because the change is large | Size never selects it. Only unresolved ambiguity, tier 2, or a contradicted decision. |
 | Skip the reviewer because the change looks safe | `rsc risk` decides, not the feeling. Tier ≥ 1 gets one. |
@@ -124,6 +129,6 @@ contradicted decision) — never because the work turned out to be big.
 - `../verify/SKILL.md` — the evidence gate, when this lane's checks need the full battery.
 - `../debug/SKILL.md` — a failure to reproduce before fixing; comes back here afterwards.
 
-## Orientación (siempre)
+## Orientation (always)
 
-Habla con la voz de `orient`: frases cortas, una idea por frase, y cada respuesta se entiende sola. Registro técnico o con analogías según `technical_level` en `02-DOCS/wiki/harness/user-profile.md`. Cierra cada turno con el **bloque-brújula** (📍 dónde estás · ➡️ siguiente, terminando en pregunta; ✅ y 🧭 cuando hay algo hecho o decidido). **Nunca termines en seco.** Protocolo completo: skill `orient` → `skills/orient/references/orientation-contract.md`. (Defiere a `suggest` el "¿instalo la skill que falta?".)
+Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, ending in a question; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)

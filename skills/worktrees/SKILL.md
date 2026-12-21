@@ -28,7 +28,7 @@ constitution → specify → clarify → plan → tasks → analyze → [ worktr
 ## The one rule that defines this step
 
 **Never open a branch on your own; follow the project's decision.** With session-based isolation, where the default branch is open
-(chosen at install, or nothing complex), `implement` runs on it. Where it is closed («ramas y PR»,
+(chosen at install, or nothing complex), `implement` runs on it. Where it is closed ("branches and PRs",
 CI, team), stop before the first edit and ask «¿esta rama, una nueva, o desbloqueo `main`?» — not
 after the diff already exists. A worktree is mandatory when another session shares this folder or the project has chosen
 `rsc isolation always`. In always mode, keep the primary checkout for reading and pulling. Make

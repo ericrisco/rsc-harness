@@ -32,7 +32,32 @@ npx @ericrisco/rsc@latest onboard
 
 </div>
 
+> The npm package is `@ericrisco/rsc`, the command it installs is `rsc`, and this repository is
+> `rsc-harness`. The unscoped `rsc` package on npm belongs to someone else; install the scoped one.
+
 ---
+
+## The rsc family
+
+| Tool | What it is | Where |
+| --- | --- | --- |
+| **rsc** (this repo) | The harness: skills and working methods for your assistants, plus each project's knowledge in `02-DOCS/`, versioned with the code. | `npx @ericrisco/rsc onboard` |
+| **rsc-brain** | A self-hosted knowledge server your agents reach over MCP: shared knowledge for one person or a team, across repositories. | [github.com/ericrisco/rsc-brain](https://github.com/ericrisco/rsc-brain) |
+| **rsc-factory** | Not public yet: private beta. | — |
+
+### rsc and Brain together
+
+They answer different questions, so each piece of knowledge has one home:
+
+- **In the repo, with rsc (`02-DOCS/`)**: this project's decisions, specs, feature documents and
+  how-tos. They travel with the code, go through review in your pull requests, and git is their
+  source of truth.
+- **In Brain**: what several projects or several people need — team conventions, client facts,
+  lessons that apply beyond one repository. The Brain server is their source of truth.
+
+They do not sync with each other today: rsc has no Brain integration, and nothing in `02-DOCS/`
+reaches Brain (or the other way round) unless you or your agent put it there. If a decision from one
+project should apply to others, save it in Brain and link to it from the project's `02-DOCS/`.
 
 ## Your project has a way of working. Give it to your agent.
 
@@ -479,6 +504,7 @@ rsc reassess                         # check deferred components against new evi
 rsc add fastapi postgresdb           # install skills by name
 rsc consult "I want to launch a SaaS"  # recommend only
 rsc sync                             # refresh managed skills and hooks
+rsc commit-harness                   # commit exactly the files rsc installed, nothing of yours
 
 # Team
 rsc main status | unlock | lock      # whether the agent may work on main
@@ -517,6 +543,18 @@ Pending: 02-DOCS/wiki/sdd/constitution.md (draft)
 **Harness health** says whether what is installed works, and it is the only thing the exit code
 follows. **Onboarding readiness** says whether onboarding is finished (`ready`, `pending`,
 `incomplete`, or `not onboarded` for a manual install); it never changes the exit code.
+
+When the harness is unhealthy, each cause gets its own line with the command that fixes it:
+
+```text
+Harness health: unhealthy
+  - skill ftd is missing → run `npx @ericrisco/rsc@4.2.8 sync`
+```
+
+The command is pinned to the release your `.rsc.json` declares (`catalogVersion`), so a fix never
+moves the project to a release nobody here adopted.
+
+The full report, for scripts and bug reports, is `rsc doctor --json`.
 
 ### Something's off? `rsc repair`
 

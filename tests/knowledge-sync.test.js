@@ -9,6 +9,10 @@ import {
 } from '../targets/knowledge-sync.mjs';
 
 process.env.RSC_KNOWLEDGE_SYNC_FOREGROUND = '1';
+// The notes to the person follow the project language (profile, then locale, English by default).
+// Most tests here were written against the Spanish wording; this pins it so they keep testing it.
+process.env.RSC_LANG = 'es';
+const EN = { ...process.env, RSC_LANG: 'en' };
 
 // Knowledge sync is on by default, so these tests are mostly about what it must NOT do: touch the
 // default branch, push code, push the profile, push somebody's unpushed work, overwrite a file you are
@@ -415,16 +419,99 @@ test('ks40 · an install puts the module next to the adapter, and the CLI switch
   assert.ok(existsSync(join(eric, '.rsc', 'knowledge-sync.mjs')), 'the adapter imports it: missing, the memory breaks too');
   assert.equal(inactiveReason(eric), null, 'on by default after an install');
 
-  const cli = (...args) => execFileSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), ...args],
-    { cwd: eric, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const cli = (...args) => {
+    const opts = typeof args.at(-1) === 'object' ? args.pop() : {};
+    return execFileSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), ...args],
+      { cwd: eric, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
+  };
   cli('knowledge-sync', 'off');
   assert.ok(existsSync(join(eric, '.rsc', OPT_OUT)));
   assert.deepEqual(readManifest(eric).optOuts, ['knowledge-sync'], 'a project decision travels in .rsc.json');
-  assert.equal(JSON.parse(cli('knowledge-sync', 'status')).reason, 'opted-out');
+  assert.equal(JSON.parse(cli('knowledge-sync', 'status', '--json')).reason, 'opted-out');
+  assert.match(cli('knowledge-sync', 'status', { env: EN }), /^Knowledge sync is not running here: it is turned off for this project/);
   cli('knowledge-sync', 'on');
   assert.equal(existsSync(join(eric, '.rsc', OPT_OUT)), false);
   assert.deepEqual(readManifest(eric).optOuts, []);
-  assert.equal(JSON.parse(cli('knowledge-sync', 'status')).active, true);
+  assert.equal(JSON.parse(cli('knowledge-sync', 'status', '--json')).active, true);
+});
+
+// E2E 2026-12-19 (F43): a teammate's note arrived one or two messages late, and nothing said it was on
+// its way; `status` was a JSON object. One line now says what waits, from whom, and when it lands.
+test('ks65 · status says in one line what is waiting, from whom, and what of yours goes up', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, ana } = team();
+  quiet(eric);
+  const summary = () => knowledgeSummary(eric, { env: EN });
+  assert.match(summary(), /^Knowledge sync is on: nothing waiting in either direction/);
+  write(ana, '02-DOCS/wiki/convenciones.md', 'tabs\n');
+  turn(ana);
+  work(eric, 'fetch');
+  assert.equal(summary().replace(/ \(checked [^)]*\)\.$/, '.'),
+    'Knowledge sync: 1 change from Ana waiting on rsc/knowledge (02-DOCS/wiki/convenciones.md); it comes into this branch with your next message.');
+  write(eric, '02-DOCS/wiki/mia.md', 'mine\n');
+  assert.match(summary(), /1 file of yours goes up when the turn ends/);
+  message(eric);
+  assert.doesNotMatch(summary(), /waiting on rsc\/knowledge/, 'brought in: nothing left waiting');
+  const cli = execFileSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'rsc.js'), 'knowledge-sync', 'status'],
+    { cwd: eric, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: EN });
+  assert.equal(cli.trim().split('\n').length, 1, 'one line');
+});
+
+// E2E 2026-12-19 (F43, second look): Laia's note was already on the remote, and `status` said
+// "nothing waiting" because it only read the last fetch, which had not run yet. Status checks the
+// remote first, with a short timeout.
+test('ks66 · status checks the remote itself: a teammate\'s change is seen without an earlier fetch', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, clone } = team();
+  quiet(eric);
+  const laia = clone('laia', 'Laia');
+  write(laia, '02-DOCS/wiki/despliegue.md', 'how we deploy\n');
+  turn(laia);
+  const said = knowledgeSummary(eric, { env: EN });
+  assert.match(said, /1 change from Laia waiting on rsc\/knowledge \(02-DOCS\/wiki\/despliegue\.md\)/, said);
+  assert.match(said, /\(checked \d{4}-\d\d-\d\d \d\d:\d\d UTC\)\.$/, 'the time of the check that just ran');
+  assert.ok(state(eric).lastChecked > Date.now() - 60_000, 'the check is recorded');
+});
+
+// Offline, "nothing waiting" was a guess. It says it could not check, and when it last could.
+test('ks67 · offline, status says it could not check and when it last did, never "nothing waiting"', async () => {
+  const { knowledgeSummary, knowledgeStatus } = await import('../targets/knowledge-sync.mjs');
+  const { eric, tmp } = team();
+  quiet(eric);
+  knowledgeSummary(eric, { env: EN }); // one check that reaches the remote
+  const before = state(eric).lastChecked;
+  git(eric, 'remote', 'set-url', 'origin', join(tmp, 'gone.git'));
+  const said = knowledgeSummary(eric, { env: EN });
+  assert.match(said, /^Knowledge sync: could not check the remote \(offline\); last checked \d{4}-\d\d-\d\d \d\d:\d\d UTC\./, said);
+  assert.doesNotMatch(said, /nothing waiting/);
+  assert.equal(state(eric).lastChecked, before, 'a failed check is not a check');
+  const fresh = team();
+  git(fresh.eric, 'remote', 'set-url', 'origin', join(fresh.tmp, 'gone.git'));
+  assert.match(knowledgeSummary(fresh.eric, { env: EN }), /could not check the remote \(offline\); never checked from this machine/);
+  assert.equal(knowledgeStatus(eric, { remote: 'offline' }).remote, 'offline');
+});
+
+// N07: the status was English and the hook notes Spanish in the same session. One language, chosen
+// like every other rsc note: the profile, then the locale, English by default.
+test('ks68 · the notes to the person speak one language: English by default, Spanish when the project says so', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, ana } = team();
+  const saved = process.env.RSC_LANG;
+  delete process.env.RSC_LANG;
+  try {
+    const announced = onRequest(eric, { spawnFetch: false });
+    assert.match(announced, /Knowledge sync is on: what you change in 01-TOOLS\//, announced);
+    assert.doesNotMatch(announced, /sincronización|rama|equipo/);
+    write(ana, '02-DOCS/wiki/a.md', 'a\n');
+    turn(ana);
+    const said = message(eric);
+    assert.match(said, /Brought in 1 knowledge file \(from Ana: 02-DOCS\/wiki\/a\.md\)/, said);
+    assert.doesNotMatch(said, /Traídos|de Ana/);
+    assert.match(git(eric, 'log', '-1', '--format=%s'), /docs\(auto\): sync desde rsc\/knowledge/, 'commit subjects do not change');
+
+    write(eric, '02-DOCS/wiki/harness/user-profile.md', '---\nlanguage: es\n---\n');
+    assert.match(knowledgeSummary(eric, { env: {} }), /^Sincronización del conocimiento/);
+  } finally { process.env.RSC_LANG = saved; }
 });
 
 test('ks41 · wired apart from the memory: its own entries, removable without touching the memory', async () => {
@@ -868,4 +955,57 @@ test('ks-emoji-off · a docs(auto) commit without emoji still counts as rsc\'s o
   const msg = git(remote, 'log', '-1', '--format=%B', K);
   assert.match(msg, /^docs\(auto\): 02-DOCS\/wiki\/ftd\/x\.md \[skip ci\]/);
   assert.doesNotMatch(msg, PICTO);
+});
+
+// N05 (re-test 2026-12-20): on a project that works straight on main, the first note said knowledge
+// "reaches the default branch inside your pull requests" — there are no pull requests there.
+test('ks69 · the first note describes the project\'s own workflow: straight on main, or pull requests', () => {
+  const saved = process.env.RSC_LANG;
+  process.env.RSC_LANG = 'en';
+  try {
+    const open = team().eric;
+    const said = onRequest(open, { spawnFetch: false });
+    assert.match(said, /committed into this branch with your next message/, said);
+    assert.doesNotMatch(said, /pull request/);
+    const closed = team().eric;
+    makeComplex(closed);
+    assert.match(onRequest(closed, { spawnFetch: false }), /reaches the default branch inside your pull requests/);
+  } finally { process.env.RSC_LANG = saved; }
+});
+
+// ---- mutation-testing round (tests lens)
+
+// B5: the bounded fetch before a message is a check of the remote too; status shows its time.
+test('ks70 · a message that fetched in the foreground records when the remote last answered', () => {
+  const { eric } = team();
+  assert.equal(existsSync(join(eric, '.rsc', 'knowledge-sync.json')), false, 'fixture: no earlier state');
+  onRequest(eric, { spawnFetch: false });
+  assert.ok(state(eric).lastChecked > Date.now() - 60_000, JSON.stringify(state(eric)));
+});
+
+// B7: on a closed default branch nothing is written; status says how it arrives instead.
+test('ks71 · status on a closed default branch says it arrives with the pull or a working branch', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, ana } = team();
+  makeComplex(eric);
+  quiet(eric);
+  write(ana, '02-DOCS/wiki/a.md', 'a\n');
+  turn(ana);
+  const said = knowledgeSummary(eric, { env: EN });
+  assert.match(said, /1 change from Ana waiting on rsc\/knowledge/, said);
+  assert.match(said, /this branch is closed, so it arrives with your next pull or on the first message in a working branch/);
+  assert.doesNotMatch(said, /into this branch with your next message/);
+});
+
+// B8: your own change from another clone (same git email) is yours, not a teammate's.
+test('ks72 · a change made from another clone with your email is said as yours', async () => {
+  const { knowledgeSummary } = await import('../targets/knowledge-sync.mjs');
+  const { eric, clone } = team();
+  quiet(eric);
+  const laptop = clone('eric-laptop', 'Eric');
+  write(laptop, '02-DOCS/wiki/mine.md', 'from my laptop\n');
+  turn(laptop);
+  const said = knowledgeSummary(eric, { env: EN });
+  assert.match(said, /1 change from you, from another branch waiting on rsc\/knowledge/, said);
+  assert.doesNotMatch(said, /from Eric/);
 });

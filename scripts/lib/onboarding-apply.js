@@ -74,7 +74,7 @@ export function assertManagedPathsStayInsideRoot(cwd, paths) {
   }
 }
 
-function digestPath(path) {
+export function digestPath(path) {
   if (!existsSync(path)) return 'missing';
   const stat = lstatSync(path);
   if (stat.isSymbolicLink()) return createHash('sha256').update(`link:${readlinkSync(path)}`).digest('hex');

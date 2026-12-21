@@ -34,7 +34,7 @@ clarify, then picks manual or autopilot. Say which and why in one line; switch i
 **Where.** If `rsc isolation status` shows `always`, use a task worktree for every change, even
 alone. Keep the primary checkout for reads and pulls. With Orca, use `orca worktree create`.
 Otherwise, default branch open (chosen at install, or nothing complex) → work on it, no branch
-question. Closed («ramas y PR», CI, team) → before each code change ask: this branch, a new one, or
+question. Closed ("branches and PRs" chosen at install, CI, team) → before each code change ask: this branch, a new one, or
 `rsc main unlock`? Never branch alone. Another session here → `.worktrees/<branch>`.
 
 Judge the **meaning**, not the wording: the trigger is semantic in any language. A bug fix restoring
@@ -57,7 +57,7 @@ name it and offer it. This runs mid-conversation, not only at project start.
 2. Pick the single best fit **by meaning**, the way you would match a request to a teammate's
    expertise, even when no keyword overlaps. If nothing genuinely fits, say so and move on: a
    tangential suggestion is worse than none.
-3. Ask once, plainly: "Para esto instalaría `<id>`, que aún no tienes. ¿La instalo? (sí/no)".
+3. Ask once, plainly, in the person's language: "For this I would install `<id>`. Install it? (yes/no)".
 4. On yes, run `npx @ericrisco/rsc add <id>`, then continue the original task.
 
 One suggestion at a time,
@@ -108,13 +108,13 @@ Before handling the first request of a session, check the workspace:
   (one question: technical terms or analogies) before the task.
 - A clone (`.rsc.json` committed) is not first contact: ask that once, in one line, then continue
   with their task; with `.rsc/.profile-offered`, never again.
-- The user declines a harness here ("sin harness", "solo código") → create an empty
+- The user declines a harness here ("no harness", in any language) → create an empty
   `.rsc/.no-harness`, confirm in one line, and never auto-start `init` in this repo again.
 - With a profile, this gate is inert. Never re-onboard.
 
-## 5. «Recuerda esto»
+## 5. "Remember this"
 
-A project or business fact goes to its topic page in `02-DOCS/wiki/` (link a new page from
+Asked to remember something («recuerda esto», in any language)? A project or business fact goes to its topic page in `02-DOCS/wiki/` (link a new page from
 `wiki/index.md`); say the path. Your own memory sits outside the project, unseen by person and
 team: keep there only how this person likes you to work (or all, without `02-DOCS/`).
 
@@ -122,6 +122,6 @@ team: keep there only how this person likes you to work (or all, without `02-DOC
 
 Define a term at first use; never give a command, flag or path without saying what it does.
 
-## Orientación (siempre)
+## Orientation (always)
 
-Habla con la voz de `orient`: frases cortas, una idea por frase, al grano, y cada respuesta se entiende sola. Registro técnico o con analogías según `technical_level` en `02-DOCS/wiki/harness/user-profile.md`. Cierra cada turno con el **bloque-brújula** (📍 dónde estás · ➡️ siguiente, terminando en pregunta; ✅ y 🧭 cuando hay algo hecho o decidido). **Nunca termines en seco.** Protocolo completo: skill `orient` → `skills/orient/references/orientation-contract.md`. (Defiere a §2 el "¿instalo la skill que falta?".)
+Speak as `orient`, in the person's language: short sentences, one idea each, every answer standing alone; technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, ending in a question; ✅ and 🧭 when something was done or decided). **Never end abruptly.** Protocol: `skills/orient/references/orientation-contract.md`.
