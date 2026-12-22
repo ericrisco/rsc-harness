@@ -1,6 +1,6 @@
 ---
 name: worktrees
-description: "Use when work is about to become commits and needs isolation first — check the tree state, then branch or cut a git worktree off a clean base (native EnterWorktree first, git fallback) so implement never runs on main. NOT what may run concurrently inside those workspaces (that is `parallel`), NOT the merge/cleanup after (that is `ship`)."
+description: "Use when work is about to become commits and needs isolation first — check the tree state, then branch or cut a git worktree off a clean base (native EnterWorktree first, git fallback) so the build runs where the project decided. NOT what may run concurrently inside those workspaces (that is `parallel`), NOT the merge/cleanup after (that is `ship`)."
 tags: [git, worktree, isolation]
 recommends: []
 profiles: [core, full]
@@ -29,7 +29,7 @@ constitution → specify → clarify → plan → tasks → analyze → [ worktr
 
 **Never open a branch on your own; follow the project's decision.** With session-based isolation, where the default branch is open
 (chosen at install, or nothing complex), `implement` runs on it. Where it is closed ("branches and PRs",
-CI, team), stop before the first edit and ask «¿esta rama, una nueva, o desbloqueo `main`?» — not
+CI, team), ask once per task or approved plan, before the first edit: «¿esta rama, una nueva, o desbloqueo `main`?» — not
 after the diff already exists. A worktree is mandatory when another session shares this folder or the project has chosen
 `rsc isolation always`. In always mode, keep the primary checkout for reading and pulling. Make
 each task’s changes in its worktree, including the first task in a solo session. Use Orca when
@@ -225,5 +225,5 @@ list test-first, one commit per task, on this branch. Neighbours: `../tasks/SKIL
 before you get here; `../parallel/SKILL.md` decides *what may run concurrently* inside these
 workspaces — it leans on this skill (each independent stream gets its own worktree, so the streams
 never fight over files) but the partition-then-gather call is its own; `../ship/SKILL.md` closes the
-branch afterwards — merge, PR, or discard, with Eric-only git authorship. This skill only *opens* the
+branch afterwards — merge, PR, or discard, with the configured git user as the author. This skill only *opens* the
 isolation, and it touches git state only: no runtime code, nothing under `02-DOCS`.

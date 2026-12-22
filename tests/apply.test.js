@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync, readFileSync, lstatSync, statSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync, lstatSync, statSync, writeFileSync, mkdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from './helpers/scratch.js';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -317,7 +317,7 @@ test('userprompt-gate: two scopes in one turn emit the gate exactly once', async
   assert.equal(countOf(second.stdout, 'lane decisor'), 0, 'second scope stays silent');
 });
 
-test('userprompt-gate: the next turn emits the gate again', async () => {
+test('userprompt-gate: the next turn emits the branch rule without repeating the decisor', async () => {
   const markers = mkdtempSync(join(tmpdir(), 'rsc-markers-'));
   const cwd = mkdtempSync(join(tmpdir(), 'rsc-gate-turns-'));
   await applyInstall({ skillIds: ['suggest'], target: 'claude', cwd });
@@ -327,12 +327,22 @@ test('userprompt-gate: the next turn emits the gate again', async () => {
   const t1 = spawnSync('node', [gate, cwd], {
     encoding: 'utf8', env, input: JSON.stringify({ session_id: 'sess-4', prompt_id: 'turn-1' }),
   });
+  // Real turns are minutes apart: age the claim past the default dedup window (30 s), or a decisor
+  // that comes back after half a minute would pass this test.
+  const claim = join(markers, 'gate_sess-4');
+  const tenMinutesAgo = new Date(Date.now() - 10 * 60_000);
+  utimesSync(claim, tenMinutesAgo, tenMinutesAgo);
   const t2 = spawnSync('node', [gate, cwd], {
     encoding: 'utf8', env, input: JSON.stringify({ session_id: 'sess-4', prompt_id: 'turn-2' }),
   });
+  const other = spawnSync('node', [gate, cwd], {
+    encoding: 'utf8', env, input: JSON.stringify({ session_id: 'sess-5', prompt_id: 'turn-1' }),
+  });
 
   assert.equal(countOf(t1.stdout, 'lane decisor'), 1);
-  assert.equal(countOf(t2.stdout, 'lane decisor'), 1, 'a new prompt_id is a new turn');
+  assert.equal(countOf(t2.stdout, 'lane decisor'), 0, 'the decisor goes out once per session');
+  assert.match(t2.stdout, /^- /, 'a new prompt_id still gets the branch rule');
+  assert.equal(countOf(other.stdout, 'lane decisor'), 1, 'another session gets its own decisor');
 });
 
 // De-dup only works when BOTH scopes run an updated hook. A scope left on an older version keeps

@@ -66,7 +66,7 @@ export const NO_EMOJI_RULE = [
 export function noEmojiBody(body) {
   const text = String(body);
   if (text.includes(NO_EMOJI_RULE)) return text;
-  let out = text.replace(/\(\u{1F4CD}[^)]*\)/u, '("Where you are:" · "Next:", ending in a question; "Done:" and "Decided:" when something was done or decided)');
+  let out = text.replace(/\(\u{1F4CD}[^)]*\)/u, '("Where you are:" · "Next:", a question only if there is something to decide; "Done:" and "Decided:" when something was done or decided)');
   for (const [glyph, word] of COMPASS) out = out.split(glyph).join(word);
   return `${plain(out).replace(/\n*$/, '\n')}\n${NO_EMOJI_RULE}`;
 }

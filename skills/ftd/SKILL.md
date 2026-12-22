@@ -89,10 +89,10 @@ says which on every turn) — never a branch opened on your own:
 - **Default branch open** (research, content, scripts, simple projects) → work straight on it. Do not
   ask about branches.
 - **Default branch closed for the agent** (long-lived code: "branches and PRs" chosen at install, CI, a
-  deployment or several people) → before EACH change that writes code, ask in one line: «¿Lo hago en
-  esta rama (`<current>`), en una nueva, o desbloqueo `<default branch>`?». Already on another branch
-  is no exception: an unrelated change does not go into it without asking. A new branch is named by
-  intent and closes with a pull request. Unlocking is `rsc main unlock`; never without that answer.
+  deployment or several people) → once per task, before its first code change, ask in one line: «¿Lo hago en
+  esta rama (`<current>`), en una nueva, o desbloqueo `<default branch>`?». The answer holds for the
+  whole task. Already on another branch is no exception: an unrelated change is a new task, so ask
+  again. A new branch is named by intent and closes with a pull request. Unlocking is `rsc main unlock`; never without that answer.
 - **Docs, wiki or config only** → no question, no branch.
 - **Another session working in this same folder** → a worktree in `.worktrees/<branch>/` at the root you work in (never inside a project folder), never a
   branch switch under the other session. Not a question: rsc tells you when that is the case.
@@ -131,4 +131,4 @@ contradicted decision) — never because the work turned out to be big.
 
 ## Orientation (always)
 
-Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, ending in a question; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)
+Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, a question only if there is something to decide; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)

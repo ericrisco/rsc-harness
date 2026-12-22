@@ -214,7 +214,7 @@ function renderPlan(plan, planId) {
   say(`Plan id: ${planId}`);
   say(`Project: ${plan.record.projectKind}${plan.record.softwareScope ? ` (${plan.record.softwareScope})` : ''}`);
   say(`Technical level: ${plan.record.technicalLevel}`);
-  say(`Workflow: ${plan.record.workflow === 'branches' ? 'branches + pull request (the default branch is closed for the agent; it asks before each code change where it goes)' : 'straight on the default branch (no branch questions)'}`);
+  say(`Workflow: ${plan.record.workflow === 'branches' ? 'branches + pull request (the default branch is closed for the agent; it asks once per task where the change goes)' : 'straight on the default branch (no branch questions)'}`);
   // N01: «as before» meant nothing on a first install; «on» is rsc's default either way.
   say(`Emoji: ${plan.record.emoji === 'off' ? 'off (no emoji in replies, commits or rsc messages; rsc writes .rsc/.no-emoji)' : "on (rsc's default)"}`);
   say(`Knowledge: ${plan.record.knowledge === 'brain' ? `RSC Brain «${plan.record.brain}» at ${plan.record.brainUrl} (02-DOCS/wiki/ is a working copy that syncs on its own; git stops keeping it)` : 'files inside the project (02-DOCS/wiki/, kept in git)'}`);
@@ -705,7 +705,7 @@ function printContextBudget(b) {
     say(`  ${b.note}`);
   } else {
     say(`  Per session start : ${kb(b.sessionStartBytes)}   (always-on body, per wired scope; one-time and conditional banners not counted)`);
-    say(`  Per user turn     : ${kb(b.perTurnBytes)}`);
+    say(`  Lane decisor (1x) : ${kb(b.perTurnBytes)}`);
   }
   const count = b.presentSkills === undefined || b.presentSkills === b.installedSkills
     ? `${b.installedSkills}` : `${b.presentSkills} of ${b.installedSkills}`;
@@ -1061,7 +1061,7 @@ async function main() {
         say(isMain
           ? (sub === OFF
             ? 'rsc main unlock: the agent may now work on the default branch in this project. Commit .rsc.json so the team gets the same decision.'
-            : 'rsc main lock: branches and pull requests for this project — the default branch is closed for the agent, and it asks before each code change where it goes. Commit .rsc.json so the team gets the same decision.')
+            : 'rsc main lock: branches and pull requests for this project — the default branch is closed for the agent, and it asks once per task where the change goes. Commit .rsc.json so the team gets the same decision.')
           : (sub === OFF
             ? 'rsc isolation off: sessions may share this folder without a worktree. Commit .rsc.json so the team gets the same decision.'
             : 'rsc isolation on: with another session active in this folder, new work goes to .worktrees/<branch>/ at the root, never inside a project folder. Commit .rsc.json so the team gets the same decision.'));

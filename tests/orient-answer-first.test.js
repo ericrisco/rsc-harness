@@ -14,8 +14,8 @@ test('the answer goes in the first line', () => {
   assert.match(habits, /\*\*The answer goes first\.\*\* The first line is the answer, the verdict or the action/);
 });
 
-test('visible lists stop at five, and nothing that matters is dropped', () => {
-  assert.match(habits, /\*\*Five visible items at most\.\*\*/);
+test('long lists lead with what matters now, and nothing that matters is dropped', () => {
+  assert.match(habits, /\*\*Show what matters now\.\*\*/);
   assert.match(habits, /Never drop an item that matters/);
 });
 

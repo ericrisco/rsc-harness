@@ -239,11 +239,9 @@ export function wireHook(paths, sourceMd, policy = {}) {
   );
   settings.hooks.PreToolUse.push({ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: gmCmd }] });
 
-  // New-feature gate: a UserPromptSubmit hook that re-injects the SDD new-feature gate as
-  // the most-recent instruction on every user turn. SessionStart injects the full gate (the
-  // `suggest` body) once; this keeps the precedence rule salient regardless of how many
-  // skills are installed or how long the session runs (otherwise a strongly-matched stack
-  // skill can pull the model to code despite the gate being in context). UserPromptSubmit
+  // New-feature gate: a UserPromptSubmit hook that says the lane decisor once per session and the
+  // project's branch rule on every turn. SessionStart injects the full rule (the `suggest` body)
+  // at startup and after each compaction. UserPromptSubmit
   // stdout is added to context, so a plain print suffices. Materialized + node-run
   // (Windows-safe), idempotent, fail-open, opt-out via .rsc/.no-feature-gate. Other
   // (non-rsc) UserPromptSubmit hooks are preserved.

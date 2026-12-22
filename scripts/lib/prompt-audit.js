@@ -19,7 +19,7 @@
  * The current Claude generation per family. The one volatile fact in this file: when a new generation
  * ships, change it here and the gate lists every id the catalog still has to move.
  */
-export const CURRENT_CLAUDE = { opus: [5, 5], sonnet: [5, 5], haiku: [5, 5] };
+export const CURRENT_CLAUDE = { opus: [5, 6], sonnet: [5, 6], haiku: [5, 5] };
 
 // The minor version is one or two digits; an 8-digit group is a date suffix, never a version.
 const FAMILY_ID = /\bclaude-(opus|sonnet|haiku)-(\d+)(?:[-.](\d{1,2})(?!\d))?(?:-\d{8})?\b/g;
@@ -42,7 +42,7 @@ export const HISTORY_PHRASES = [
 const ALLOW = /prompt-audit:\s*allow\s+([a-z-]+)(?:\s*[—–-]+\s*(.*))?/i;
 
 export const RULES = {
-  'retired-model': 'use the current generation (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5) or resolve the id from config',
+  'retired-model': 'use the current generation (claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5) or resolve the id from config',
   'generator-id': 'name the command or skill the agent should actually run; generator ids are internal to targets/',
   'history-phrase': 'state the rule as it is now; the history behind it belongs in decisions.md or the commit',
   'dead-skill-link': 'point at a skill that exists under skills/, or remove the link',

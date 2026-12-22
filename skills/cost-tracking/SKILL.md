@@ -73,14 +73,14 @@ models:
     input_per_mtok: 0.50
     output_per_mtok: 2.50
     cache_read_per_mtok: 0.05
-  - model: claude-sonnet-5-5
-    effective_date: 2026-11-24
+  - model: claude-sonnet-5-6
+    effective_date: 2026-12-22
     source: platform.claude.com/docs/en/about-claude/pricing
     input_per_mtok: 2.00
     output_per_mtok: 10.00
     cache_read_per_mtok: 0.10
-  - model: claude-opus-5-5
-    effective_date: 2026-11-24
+  - model: claude-opus-5-6
+    effective_date: 2026-12-22
     source: platform.claude.com/docs/en/about-claude/pricing
     input_per_mtok: 4.00
     output_per_mtok: 20.00
@@ -139,9 +139,9 @@ Two distinct checks, do not conflate them:
 
 Don't assert savings — show the break-even. Pricing per fact-checked sources accessed 2026-06-02 (platform.claude.com prompt-caching; finout.io anthropic-api-pricing).
 
-- **Prompt caching.** Cache *reads* cost 0.05x base input on Opus 5.5 and Sonnet 5.5, 0.1x on Haiku 5.5 (`references/pricing-tables.md`). The 5-min write costs 1.25x, the 1-hour write 2x. So a 5-min entry pays for itself after **one** cache hit: `1.25 + r·h` (cached, `r` = read ratio) beats `1·(1+h)` (uncached) once `h ≥ 0.25/(1−r)`, which is `h ≥ 1` at either ratio. Caching a stable system prompt across a session is almost always net cheaper.
+- **Prompt caching.** Cache *reads* cost 0.05x base input on Opus 5.6 and Sonnet 5.6, 0.1x on Haiku 5.5 (`references/pricing-tables.md`). The 5-min write costs 1.25x, the 1-hour write 2x. So a 5-min entry pays for itself after **one** cache hit: `1.25 + r·h` (cached, `r` = read ratio) beats `1·(1+h)` (uncached) once `h ≥ 0.25/(1−r)`, which is `h ≥ 1` at either ratio. Caching a stable system prompt across a session is almost always net cheaper.
 - **Batch API.** 50% off on both OpenAI and Anthropic, async within 24h, and it **stacks with caching** — combined up to ~95% off. Use it for anything not user-facing-realtime: evals, backfills, nightly summaries.
-- **Model downshift.** The largest lever. Route easy requests to Haiku/cheap models and reserve Opus/GPT-5.5 for hard ones — Opus 5.5 input costs 40x Haiku 5.5 ($4 vs $0.10 per MTok) and 2x Sonnet 5.5, downshifting the routable half of traffic dwarfs a few percent of caching.
+- **Model downshift.** The largest lever. Route easy requests to Haiku/cheap models and reserve Opus/GPT-5.5 for hard ones — Opus 5.6 input costs 40x Haiku 5.5 ($4 vs $0.10 per MTok) and 2x Sonnet 5.6, downshifting the routable half of traffic dwarfs a few percent of caching.
 
 "We'll add caching later" without measuring the hit rate is a guess, not a lever. Instrument `cache_read_tokens` in the ledger first, then you know.
 

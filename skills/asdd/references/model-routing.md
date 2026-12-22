@@ -38,8 +38,8 @@ models:
   enabled: false              # opt-in master switch; false = honor the session model, announce nothing
   provider: anthropic         # which provider the tiers below resolve to
   tiers:
-    heavy: claude-opus-5-5
-    balanced: claude-sonnet-5-5
+    heavy: claude-opus-5-6
+    balanced: claude-sonnet-5-6
     light: claude-haiku-5-5
   phases:
     constitution: heavy
@@ -126,10 +126,11 @@ else routing is advisory — announce the tier, the user switches in their tool.
 | Assistant | Programmatic (delegation) | Advisory (inline) |
 | --- | --- | --- |
 | **Claude Code** | `model` on the `Task`/Agent tool and on `parallel` subagents (`opus`/`sonnet`/`haiku`) | `/model <name>` for the session |
-| **Codex CLI** | — (solo-agent) | model flag / `model` in config |
+| **Codex CLI** | `model` in the installed profile, `.codex/agents/<name>.toml` | model flag / `model` in config |
 | **Cursor** | native subagent model where exposed | model picker in the UI |
-| **Gemini CLI** | — (experimental) | model flag |
-| **Copilot / Windsurf / Cline / others** | — | announce the tier; user switches in the tool's model selector |
+| **Gemini CLI** | `model` in the installed agent, `.gemini/agents/<name>.md` | model flag |
+| **Copilot** | `model` in the installed agent, `.github/agents/<name>.agent.md` | model selector |
+| **Windsurf / Cline / others** | — | announce the tier; user switches in the tool's model selector |
 
 When the active assistant has **no** way to switch, still announce the recommended tier so the
 human can decide — but **never claim a switch happened**. Honesty over magic.
@@ -140,7 +141,7 @@ To target another provider, change `models.provider` and set `models.tiers` to t
 
 | provider | heavy | balanced | light |
 | --- | --- | --- | --- |
-| `anthropic` | `claude-opus-5-5` | `claude-sonnet-5-5` | `claude-haiku-5-5` |
+| `anthropic` | `claude-opus-5-6` | `claude-sonnet-5-6` | `claude-haiku-5-5` |
 | `openai` | `gpt-6.2-astra` | `gpt-6.2-sol` | an available lightweight model |
 | `google` | `gemini-2.5-pro` | `gemini-2.5-flash` | `gemini-2.5-flash-lite` |
 | `openrouter` | a strong model slug | a mid model slug | a cheap/free model slug |
@@ -157,7 +158,7 @@ harness is installed. It is the concrete embodiment of "run the fan-out on a sma
 - It is pinned to the **balanced** tier — **Sonnet** for Anthropic-backed tools, the provider's
   mid model elsewhere (Gemini Flash, GPT Sol). It is **never** `light`/Haiku — that tier is too
   weak to build with. The floor for implementation is balanced.
-- The tier is chosen at **onboarding** (`init`, Step 4): balanced (default) or heavy. It is stored
+- The tier is chosen at **onboarding** (`init`, Step 3): balanced (default) or heavy. It is stored
   in `.rsc/developer.json` and the installer writes the per-target agent file with the resolved
   model on every (re)install/sync. If onboarding never asks, the install-time default is balanced.
 - `implement` and `parallel` **dispatch implementation/fan-out work to this agent**, so the
@@ -173,7 +174,7 @@ Every phase's result envelope carries the model it ran on, so the chain is audit
 ```json
 {
   "status": "complete",
-  "model": { "tier": "heavy", "resolved": "claude-opus-5-5", "routing": "on|off" },
+  "model": { "tier": "heavy", "resolved": "claude-opus-5-6", "routing": "on|off" },
   "...": "rest of the standard envelope"
 }
 ```
