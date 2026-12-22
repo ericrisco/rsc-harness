@@ -148,6 +148,22 @@ test('tsd12 · it judges the folder the command runs in, so a worktree on its ow
   assert.equal(effectiveDir('git -C "/a b" commit', '/r'), '/a b');
 });
 
+test('tsd12b · PowerShell location changes are followed like cd', async () => {
+  const r = repo(); write(r, 'Dockerfile');
+  const other = repo();
+  git(other, 'switch', '-q', '-c', 'feat/other');
+  for (const change of [
+    `Set-Location "${other}"`,
+    `set-location -Path "${other}"`,
+    `Set-Location -LiteralPath "${other}"`,
+    `sl "${other}"`,
+    `Push-Location "${other}"`,
+    `pushd "${other}"`,
+  ]) assert.equal(await evaluate({ root: r, command: `${change}; git commit -m x`, cwd: r, shell: 'PowerShell' }), null, change);
+  const blocked = repo(); write(blocked, 'Dockerfile');
+  assert.match(await evaluate({ root: r, command: `Set-Location "${blocked}"; git commit -m x`, cwd: r, shell: 'PowerShell' }), /closed for the agent/);
+});
+
 test('tsd13 · only git commands that land work are seen; words inside other commands are not', () => {
   for (const c of ['git commit -m x', 'git -C x commit', 'git merge y', 'git cherry-pick abc']) assert.ok(COMMITS_HERE.test(c), c);
   for (const c of ['grep -rn "git commit" docs/', "echo 'git merge x'", 'git commit-tree abc', 'git log']) assert.ok(!COMMITS_HERE.test(unquoted(c)), c);

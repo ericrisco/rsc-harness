@@ -126,6 +126,20 @@ export function effectiveDir(command, base, options) {
   return c ? shellDir(unquote(c[1]), dir, options) : dir;
 }
 
+function directoryChange(segment) {
+  const m = segment.match(/^\s*(?:cd|set-location|push-location|pushd|sl)(?=\s|$)(.*)$/i);
+  if (!m) return null;
+  let rest = m[1].trim();
+  for (;;) {
+    const named = rest.match(/^-(?:LiteralPath|Path)(?:\s*[:=]\s*|\s+)/i);
+    if (!named) break;
+    rest = rest.slice(named[0].length).trim();
+  }
+  if (rest.startsWith('-')) return null;
+  const path = rest.match(/^("[^"]+"|'[^']+'|\S+)\s*$/);
+  return path ? path[1].replace(/^["']|["']$/g, '') : null;
+}
+
 const gitAt = (dir) => (...args) => {
   const r = spawnSync('git', ['-C', dir, ...args], { windowsHide: true, encoding: 'utf8' });
   return r.status === 0 ? (r.stdout || '').trim() : null;
@@ -201,8 +215,8 @@ export async function evaluate({ root, command, cwd, sessionId, shell = 'Bash' }
 
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
-    const cd = (raw[i] || seg).match(/^\s*cd\s+("[^"]+"|'[^']+'|\S+)\s*$/);
-    if (cd) { const d = cd[1].replace(/^["']|["']$/g, ''); dir = shellDir(d, dir, { shell }); continue; }
+    const cd = directoryChange(raw[i] || seg);
+    if (cd !== null) { dir = shellDir(cd, dir, { shell }); continue; }
     const commits = COMMITS_HERE.test(seg);
     const moves = MOVES_BRANCH.test(seg);
     const movesRef = MOVES_REF.test(seg);
