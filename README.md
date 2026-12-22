@@ -237,13 +237,13 @@ For a read-only connection, the test also proves that writing fails.
 Every turn takes exactly one lane, and the agent names it in one line, in your language.
 
 1. **Answer.** The request asks for information: explain, compare, investigate, audit, review,
-   propose. It is **read-only**: nothing is written and no artifact is created. When intent is
-   unclear it asks one question and stays here.
+   propose. It is **read-only**: nothing is written, except the report of a skill whose job is
+   that report (a security audit). When intent is unclear it asks one question and stays here.
 2. **FTD, Fast-Track Development.** The request authorises a change. This is the default for ordinary
    work. One feature document holds intent, scope, a checklist, the evidence and the next step. Tasks
    are checked off against observed proof, never against intention.
-3. **ASDD, Agent Spec-Driven Development.** For the big or complex: several decisions that affect
-   each other, and work an agent may run for hours. **The agent enters it on its own**, and you still
+3. **ASDD, Agent Spec-Driven Development.** For several decisions that affect each other, or
+   doubts that change the result, in work an agent may run for hours. Size alone never selects it. **The agent enters it on its own**, and you still
    decide *what* gets built: the spec answers four questions (what the user can do, what result they
    get, what it must respect, how it proves it) and you approve the spec. Then every task is reviewed inside
    the build, scaled by `rsc risk`; what the agent must not decide alone waits in a decision queue
@@ -270,7 +270,7 @@ guaranteed business outcome.
 
 ### Hooks and guards
 
-In Claude Code, hooks enforce what instructions only ask for: the lane decisor on every turn, a
+In Claude Code, hooks enforce what instructions only ask for: the branch rule on every turn, a
 refusal before a commit on a closed `main`, a confirmation before destructive commands, and a nudge
 to write the feature document before the first code edit. Every refusal says how to carry on. The
 rules only see what the **agent** runs; a person committing in their own terminal is never touched.
@@ -286,9 +286,9 @@ project. rsc handles four things by default:
 
 | | What happens | Turn it off |
 | --- | --- | --- |
-| **You choose how the project works** | The install asks once: straight on `main`, or branches and pull requests? With branches, a commit on `main` is refused and the agent asks before each change: this branch, a new one, or unlock `main`? It never opens a branch on its own. | «unlock main», or `rsc main unlock` |
+| **You choose how the project works** | The install asks once: straight on `main`, or branches and pull requests? With branches, a commit on `main` is refused and the agent asks once per task: this branch, a new one, or unlock `main`? It never opens a branch on its own. | «unlock main», or `rsc main unlock` |
 | **One workspace per agent** | If another session works in the same folder, new work goes to `.worktrees/<branch>/` at the root you work in (never inside a project folder) and is never committed. A `post-merge` hook retires it once the branch lands. | `rsc isolation off` |
-| **The agent picks the method** | FTD for simple changes, ASDD for complex ones. The agent decides and says why. | Ask for the other lane |
+| **The agent picks the method** | FTD for ordinary changes, ASDD when decisions depend on each other. The agent decides and says why. | Ask for the other lane |
 | **Knowledge reaches everyone** | `01-TOOLS/`, `02-DOCS/wiki/` and `02-DOCS/attachments/` travel through one exchange branch, `rsc/knowledge`, and reach `main` inside your normal pull requests. | `rsc knowledge-sync off` |
 
 **Emoji.** The install asks once whether rsc may use emoji (`--emoji <on|off>`, default on). With it off, rsc writes `.rsc/.no-emoji` and uses none: not in replies, not in commits, not in its own output. Change it later with `rsc emoji <on|off>`; `rsc doctor` reports it.
@@ -419,8 +419,8 @@ with the refuted ones listed and their reason.
 - **A ladder when you do not follow:** text, then a diagram, then an HTML page, and a video only if
   you ask.
 
-Every turn closes with a short compass: where you are, and the next step as a question. Text you send
-to other people (emails, posts, READMEs) goes through `unslop`, so it sounds like a person.
+Every turn closes with a short compass: where you are and what comes next, with a question only when
+there is something to decide. Text you send to other people (emails, posts, READMEs) goes through `unslop`, so it sounds like a person.
 
 ---
 
@@ -624,7 +624,7 @@ its own when a task matches.
 
 ### 📐 Spec-Driven Development
 
-Two lanes for change: `ftd` for ordinary work, and the ten-phase chain when durable artifacts would
+Two lanes for change: `ftd` for ordinary work, and the ASDD chain when durable artifacts would
 settle a real ambiguity. `idea-refinement` runs inside `specify`; `decision-challenge` is on demand.
 
 [ftd](skills/ftd/) · [asdd](skills/asdd/) · [constitution](skills/constitution/) · [idea-refinement](skills/idea-refinement/) · [specify](skills/specify/) · [clarify](skills/clarify/) · [plan](skills/plan/) · [tasks](skills/tasks/) · [analyze](skills/analyze/) · [decision-challenge](skills/decision-challenge/) · [implement](skills/implement/) · [source-grounded-development](skills/source-grounded-development/) · [verify](skills/verify/) · [review](skills/review/) · [simplify-code](skills/simplify-code/) · [ship](skills/ship/) · [debug](skills/debug/) · [worktrees](skills/worktrees/) · [parallel](skills/parallel/) · [tidy](skills/tidy/)

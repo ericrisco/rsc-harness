@@ -394,8 +394,8 @@ Compute `cost_usd` from the dated pricing table — never hardcode a price in bu
 | Model (provider:id) | $/MTok in | $/MTok out | Notes |
 |---|---|---|---|
 | anthropic:claude-haiku-5-5 | 0.10 | 0.50 | cheap/fast; prompts >100K tokens bill 0.50 / 2.50 |
-| anthropic:claude-sonnet-5-5 | 2.00 | 10.00 | default; cache reads 0.10; 1M context |
-| anthropic:claude-opus-5-5 | 4.00 | 20.00 | flagship Opus; cache reads 0.20; 1M context |
+| anthropic:claude-sonnet-5-6 | 2.00 | 10.00 | default; cache reads 0.10; 1M context |
+| anthropic:claude-opus-5-6 | 4.00 | 20.00 | flagship Opus; cache reads 0.20; 1M context |
 | openai:gpt-5.5 | 5.00 | 30.00 | flagship; >272K prompt billed 2× in / 1.5× out |
 | openai:gpt-5.4 | 2.50 | 15.00 | cached input −90% |
 | openai:gpt-5.2-codex | 1.75 | 14.00 | code-tuned |

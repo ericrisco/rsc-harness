@@ -63,7 +63,7 @@ resp = client.responses.create(
 
 ```python
 resp = client.messages.create(
-    model="claude-opus-5-5",
+    model="claude-opus-5-6",
     max_tokens=16000,          # thinking is on by default on current models and shares this budget
     messages=[{"role": "user", "content": text}],
     output_config={"format": {"type": "json_schema", "schema": {
@@ -79,23 +79,33 @@ resp = client.messages.create(
 )
 ```
 
-- Anthropic compiles the schema into a grammar and **caches it for 24h**, then constrains decoding
-  token-by-token.
-- Supported on the current Claude models (Opus 5.5, Sonnet 5.5, Haiku 5.5) and earlier generations
+```python
+if resp.stop_reason != "end_turn":       # refusal, max_tokens, schema_enforcement_failed: do not parse
+    raise RuntimeError(f"no usable answer: {resp.stop_reason}")
+data = json.loads([b.text for b in resp.content if b.type == "text"][-1])
+```
+
+- Up to Claude 5.5 (Haiku 5.5 included) a grammar constrains decoding token by token. Later models
+  (Opus 5.6, Sonnet 5.6) might never match the schema: they then return HTTP 200 with
+  `stop_reason: "schema_enforcement_failed"` and content that can be empty or cut short. Resending can work.
+- The schema is **cached for 24h**.
+- Supported on the current Claude models (Opus 5.6, Sonnet 5.6, Haiku 5.5) and earlier generations
   back to 4.5; confirm a given model with the Models API (`capabilities["structured_outputs"]`).
   Also on Bedrock, Vertex, and Foundry (beta).
-- SDK helpers: Python `client.messages.parse(...)` returns a parsed object; TS `zodOutputFormat(schema)` /
+- SDK helpers: Python `client.messages.parse(...)` returns a parsed object, and raises when the JSON was cut short; TS `zodOutputFormat(schema)` /
   `jsonSchemaOutputFormat(schema)`.
 - **Deprecated** (transition window only — do not write new code against these): the `output_format` param
   and the `structured-outputs-2025-11-13` beta header.
 
 ### Strict tool use (separate feature)
 
-To constrain a *tool call's* input, set `"strict": true` on the tool's `input_schema`. This is independent
+To constrain a *tool call's* input, set `"strict": true` on the tool itself, next to `input_schema`. This is independent
 of `output_config.format`, which shapes the assistant's final answer.
 
 ```python
-tools=[{"name": "save_order", "input_schema": {"type": "object", "strict": True, ...}}]
+tools=[{"name": "save_order", "strict": True,
+        "input_schema": {"type": "object", "properties": {"sku": {"type": "string"}},
+                         "required": ["sku"], "additionalProperties": False}}]
 ```
 
 ### Anthropic schema constraints (the runtime gotchas)
@@ -122,7 +132,7 @@ class Order(BaseModel):
 
 # Instructor's default Anthropic mode (Mode.TOOLS) forces a tool call, and current Claude models
 # reject a forced tool_choice with a 400. MD_JSON does not force one.
-client = instructor.from_provider("anthropic/claude-opus-5-5", mode=instructor.Mode.MD_JSON)  # or "openai/gpt-5.1", "ollama/llama3.3"
+client = instructor.from_provider("anthropic/claude-opus-5-6", mode=instructor.Mode.MD_JSON)  # or "openai/gpt-5.1", "ollama/llama3.3"
 order = client.chat.completions.create(
     response_model=Order,
     max_retries=2,            # bound the reask loop

@@ -93,11 +93,11 @@ export const SDD_GATE_TEXT = `===== rsc lane decisor (highest precedence) =====
 Classify this turn before acting, and name the lane in one line.
 Reply in the person's language, not this text's.
 - Asks for information — explain, compare, audit, review, propose? -> Answer.
-  Write nothing and create no artifact. Change intent unclear -> ask one
+  Write nothing but the report a skill owes. Change intent unclear -> ask one
   question and stay read-only; ambiguity slows the lane, it never raises it.
 - Authorises a change? YOU pick the lane, say it and why: simple -> FTD (one
-  feature document, tasks checked off against observed proof); big or
-  interlocking decisions -> ASDD (spec + clarify approved, review in every task).
+  feature document, tasks checked off against observed proof); linked
+  decisions, not size -> ASDD (spec + clarify approved, review in every task).
 - Code change: the line below says where it goes in this project. Never open
   a branch on your own. Another session here: .worktrees/<branch>.
 Method: \`ftd\` · chain: \`asdd\` · full decisor in the always-on \`suggest\` body.

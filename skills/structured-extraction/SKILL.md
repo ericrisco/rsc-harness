@@ -14,8 +14,9 @@ The whole skill rests on one distinction the rest of the file keeps returning to
 
 > Native structured outputs make the JSON **valid and typed**. They never make the values **correct**.
 
-Constrained decoding guarantees the model cannot emit a token that breaks your schema, so `JSON.parse`
-errors, missing keys, wrong types, and stray markdown fences disappear at the source. It does **nothing**
+Native structured outputs hold a finished answer to your schema, so `JSON.parse` errors, missing keys, wrong
+types, and stray markdown fences disappear at the source. An answer can still stop early (a refusal, the token
+limit or, on Opus 5.6 and Sonnet 5.6, a schema it never matched), so check why it stopped before you parse. It does **nothing**
 to stop the model from putting a plausible-but-wrong email in a `string` field, snapping a fuzzy category to
 the wrong enum, or coercing `"$1,200"` into `1200.0` when the currency mattered. Owning both halves — the
 shape (decoding) and the values (validation) — is this skill. If you only do the first half you ship a
@@ -70,13 +71,17 @@ resp = client.chat.completions.create(
         },
     },
 )
-data = json.loads(resp.choices[0].message.content)  # now guaranteed valid + typed
+choice = resp.choices[0]
+if choice.finish_reason != "stop" or choice.message.refusal:  # cut short or refused: do not parse
+    raise RuntimeError(f"no usable answer: {choice.finish_reason}")
+data = json.loads(choice.message.content)  # valid + typed
 ```
 
 On the OpenAI Responses API the same block moves under `text.format` instead of `response_format`. On
 Anthropic, the equivalent is `output_config={"format": {"type": "json_schema", "schema": {...}}}` on the
-current Claude models (Opus 5.5, Sonnet 5.5, Haiku 5.5) and earlier ones back to the 4.5 generation; Anthropic compiles your schema into a grammar and **caches it for
-24h**, and the SDKs ship helpers (`client.messages.parse(...)` in Python, `zodOutputFormat(schema)` in TS).
+current Claude models (Opus 5.6, Sonnet 5.6, Haiku 5.5) and earlier ones back to the 4.5 generation. Parse only when
+`stop_reason` is `end_turn`: Opus 5.6 and Sonnet 5.6 can return HTTP 200 with `schema_enforcement_failed` and
+unusable content. Anthropic **caches the schema for 24h**, and the SDKs ship helpers (`client.messages.parse(...)` in Python, `zodOutputFormat(schema)` in TS).
 The older deprecated `output_format` param and the deprecated `structured-outputs-2025-11-13` beta header
 still work in a transition window — do not write new code against them. Full shapes in
 [`references/providers.md`](references/providers.md).
@@ -185,7 +190,7 @@ from instructor import Mode
 
 # Instructor's default Anthropic mode (Mode.TOOLS) forces a tool call, and current Claude models
 # reject a forced tool_choice with a 400. MD_JSON does not force one.
-client = instructor.from_provider("anthropic/claude-opus-5-5", mode=Mode.MD_JSON)  # or "openai/gpt-5.1", "ollama/llama3.3"
+client = instructor.from_provider("anthropic/claude-opus-5-6", mode=Mode.MD_JSON)  # or "openai/gpt-5.1", "ollama/llama3.3"
 ```
 
 Reach for Instructor when you need **provider portability** or **value-level validation with reask**. Reach
@@ -212,7 +217,7 @@ here:
 
 | Bad | Why it bites | Good |
 | --- | --- | --- |
-| `json.loads(resp.text)` on raw model output | markdown fence, chatty preamble, or a missing key crashes at runtime | native structured outputs; parse only a decoder-guaranteed string |
+| `json.loads(resp.text)` on raw model output | markdown fence, chatty preamble, or a missing key crashes at runtime | native structured outputs; check why the answer stopped, then parse |
 | Stripping ` ```json ` fences with a regex | treats the symptom; the model can still drop a key or change a type | turn on native decoding — the fence never appears |
 | `"type": "string"` on a field that's often absent | forces a value, so the model fabricates a plausible wrong one | nullable union `["string","null"]` + "null if not stated" |
 | Omitting an optional field from `required` (strict mode) | OpenAI/Anthropic strict reject it — *every* property must be in `required` | keep it in `required`, make its type a union with `null` |

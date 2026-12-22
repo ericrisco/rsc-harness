@@ -39,7 +39,7 @@ Pydantic model or a Go method on a struct — it can, because the contract is un
 ## Entry gate
 
 1. **The spec** — `02-DOCS/wiki/sdd/specs/<slug>.md`. Missing → STOP, route to
-   `../specify/SKILL.md`. Still carrying `[NEEDS CLARIFICATION]` markers or open questions → STOP,
+   `../specify/SKILL.md`. Still carrying an unanswered **pregunta abierta** in *Points to clarify* → STOP,
    route to `../clarify/SKILL.md`. A plan built on an unclarified spec is a guess wearing a diagram,
    and every phase downstream inherits the guess.
 2. **The constitution** — `02-DOCS/wiki/sdd/constitution.md` holds the project's non-negotiables
@@ -117,17 +117,18 @@ inline. Ask only about constraints you cannot infer.
 | One big undifferentiated sequencing step | Then `tasks` cannot slice it and nothing is independently verifiable. Order it into checkable steps. |
 | Starting a fresh plan when one exists for the slug | Forked plans rot and later phases read the wrong one. Update in place, note the change. |
 
-## Always propose isolation before the build
+## Settle where the build runs
 
-Once the plan is written, **always propose isolating the work in a git worktree/branch** before any
-code is implemented — every feature, not just the risky ones. One line:
+Once the plan is written, follow the project's decision (rsc says which on every turn). Never open a
+branch on your own:
 
-> *"Antes de implementar, ¿aíslo este trabajo en un worktree/rama propia (`../worktrees/SKILL.md`)
-> para no tocar tu rama actual? (recomendado)"*
+- **Default branch open** → the build runs on it. Ask nothing about branches.
+- **Default branch closed** ("branches and PRs", CI, a team) → ask once for the whole build: this
+  branch, a new one, or unlock? The answer covers every task of the plan.
+- **Another session in this folder, or `rsc isolation always`** → a worktree, without asking:
+  `../worktrees/SKILL.md`.
 
-Accepted → hand to `../worktrees/SKILL.md` first. Declined → note it and continue. Already on the
-default branch (`main`/`master`) → isolation is **not** optional: say so and route to `worktrees`
-regardless. (`implement` re-checks this as a hard gate before its first commit.)
+`implement` checks this before its first commit.
 
 ## When NOT to use
 

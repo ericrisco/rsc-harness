@@ -424,17 +424,21 @@ test('tsd40 · «desbloquea main» and «no uses worktrees» become project deci
   assert.match(settings, /branch-guard\.mjs/, 'the guard is wired');
 });
 
-test('tsd18 · every text the agent reads: open default branch → no question; closed → ask each change (2026-10-06)', async () => {
+test('tsd18 · every text the agent reads: open default branch → no question; closed → ask once per task (2026-12-22)', async () => {
   const { SDD_GATE_TEXT } = await import('../targets/hook-once.mjs');
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   assert.match(SDD_GATE_TEXT, /Never open\s+a branch on your own/);
   const suggest = read('skills/suggest/SKILL.md');
   assert.match(suggest, /open \(chosen at install, or nothing complex\) → work on it, no branch\s+question/);
-  assert.match(suggest, /before each code change ask: this branch, a new one, or\s+`rsc main unlock`\? Never branch alone/);
+  assert.match(suggest, /once per task, before its first edit, ask: this branch, a new one, or\s+`rsc main unlock`\? Never branch alone/);
   const ftd = read('skills/ftd/SKILL.md');
   assert.match(ftd, /Do not\s+ask about branches/);
   assert.match(ftd, /esta rama \(`<current>`\), en una nueva, o desbloqueo/);
   assert.match(ftd, /Already on another branch\s+is no exception/);
+  assert.match(ftd, /once per task, before its first code change/);
+  const plan = read('skills/plan/SKILL.md');
+  assert.match(plan, /Default branch open\*\* → the build runs on it\. Ask nothing about branches/);
+  assert.match(plan, /ask once for the whole build/);
   assert.match(read('skills/worktrees/SKILL.md'), /Never open a branch on your own; follow the project's decision/);
   assert.match(read('skills/implement/SKILL.md'), /Never branch on your\s+own/);
 });
@@ -444,7 +448,7 @@ test('tsd19 · the per-turn rule names the state of THIS project, and the branch
   const open = repo();
   assert.match(branchRuleLine(open), /"main" is OPEN: code changes go straight on it\. Do not ask about branches/);
   const closed = repo(); write(closed, '.rsc/.no-trunk-open', '');
-  assert.match(branchRuleLine(closed), /"main" is CLOSED \(branches and PRs, decided for this project\): before EACH code change ask: a new branch, or unlock "main"\?/);
+  assert.match(branchRuleLine(closed), /"main" is CLOSED \(branches and PRs, decided for this project\): once per task, before its first code change, ask: a new branch, or unlock "main"\? The answer holds for that task/);
   git(closed, 'switch', '-q', '-c', 'feat/x');
   assert.match(branchRuleLine(closed), /this branch \("feat\/x"\), a new branch, or unlock "main"/);
   const ci = repo(); write(ci, '.github/workflows/ci.yml');

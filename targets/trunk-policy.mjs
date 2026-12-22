@@ -123,8 +123,8 @@ export function worktreeInstruction(root) {
 
 /**
  * The branch rule for THIS project, said every turn (2026-10-06, Eric): where the default branch is
- * open the agent works on it and never asks; where it is closed it asks before each code change —
- * this branch, a new one, or unlocking — and never branches on its own.
+ * open the agent works on it and never asks; where it is closed it asks once per task, before its
+ * first code change — this branch, a new one, or unlocking — and never branches on its own.
  */
 export function branchRuleLine(root, cwd = root) {
   if (isolationMode(root) === 'always') {
@@ -136,5 +136,5 @@ export function branchRuleLine(root, cwd = root) {
   if (!policy.closed) return `- Here "${trunk}" is OPEN: code changes go straight on it. Do not ask about branches.\n`;
   const here = git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
   const options = here && here !== trunk ? `this branch ("${here}"), a new branch, or unlock "${trunk}"` : `a new branch, or unlock "${trunk}"`;
-  return `- Here "${trunk}" is CLOSED (${policy.signals.join(', ')}): before EACH code change ask: ${options}? Never choose alone.\n`;
+  return `- Here "${trunk}" is CLOSED (${policy.signals.join(', ')}): once per task, before its first code change, ask: ${options}? The answer holds for that task. Never choose alone.\n`;
 }

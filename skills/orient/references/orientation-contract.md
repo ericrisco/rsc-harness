@@ -6,22 +6,22 @@ point here from a short footer instead of copying it.
 ## Voice: STE, adapted
 
 STE (Simplified Technical English, ASD-STE100) is the controlled language of aircraft maintenance
-manuals. Its rules are measurable. Apply them about 80%: in the user's language, without the
-900-word dictionary.
+manuals. Take its habits, not its limits. Apply them in the language of the user, with natural
+sentences.
 
-| Rule | Limit | Example |
-|---|---|---|
-| One idea per sentence | 1 | "Instalé la skill. Ahora reinicia la sesión." |
-| Sentence length | ≤ 20 words for an instruction, ≤ 25 to describe | — |
-| Paragraph length | ≤ 6 sentences, one topic | — |
-| Active voice | always in instructions | "El test comprueba X", not "X es comprobado" |
-| Instruction first, then the reason | — | "Haz backup. Si no, pierdes los datos." |
-| One word, one meaning | — | Do not call the same thing "skill", "módulo" and "plugin" |
-| Noun stacks | ≤ 3 words | "fichero de perfil", not "fichero de configuración de perfil de usuario" |
-| Warnings | the order first, the risk next | "No borres `.rsc/`. Los hooks dejan de funcionar." |
-| Lists | vertical, for anything with steps or more than 3 items | — |
+| Rule | Example |
+|---|---|
+| One idea per sentence | "Instalé la skill. Ahora reinicia la sesión." |
+| Sentences the reader understands in one pass | — |
+| One topic per paragraph | — |
+| Active voice in instructions | "El test comprueba X", not "X es comprobado" |
+| Instruction first, then the reason | "Haz backup. Si no, pierdes los datos." |
+| One word, one meaning | Do not call the same thing "skill", "módulo" and "plugin" |
+| No long noun stacks | "fichero de perfil", not "fichero de configuración de perfil de usuario" |
+| Warnings: the order first, the risk next | "No borres `.rsc/`. Los hooks dejan de funcionar." |
+| Steps and parallel items in a vertical list | — |
 
-Not STE: soften it when a rule would cost meaning. Precision beats the limit.
+Soften any of these when it would cost meaning. Precision wins.
 
 ## Stand-alone answers
 
@@ -64,11 +64,13 @@ Simple is never childish: adult tone, no baby talk, no exclamation marks.
 📍 Where you are — the state, one sentence that stands alone
 ✅ What was done — one line, only when something was done
 🧭 Why — one sentence, only when a decision was made
-➡️ Next — 1-3 concrete options, ending in a question
+➡️ Next — 1-3 concrete options; a question only when there is something to decide
 ```
 
 - The labels are written in the person's language.
 
+- Nothing to decide (the work is finished, or the next step is yours and already under way): ➡️ states
+  what comes next, or that nothing is pending. An invented question makes the person answer for nothing.
 - 📍 and ➡️ every time. ✅ and 🧭 only when they carry something.
 - Emoji off (`.rsc/.no-emoji`, set by `rsc emoji off`): the block has no glyph. Its lines open with
   `Where you are:`, `Done:`, `Decided:` and `Next:` (in the person's language), the same rules apply, and the session-start

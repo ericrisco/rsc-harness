@@ -16,18 +16,19 @@ test('retired-model: an older Claude id fails, the current generation passes', (
     'model: claude-sonnet-4.6',
     'model="claude-3-5-haiku-latest"',
     'model: claude-opus-5',
+    'heavy: claude-opus-5-5',
   ]) assert.deepEqual(rules(bad), ['retired-model'], bad);
-  for (const good of ['model: claude-sonnet-5-5', 'heavy: claude-opus-5-5', 'light: claude-haiku-5-5', 'claude-fable-5-2', 'claude-code is a CLI']) {
+  for (const good of ['model: claude-sonnet-5-6', 'heavy: claude-opus-5-6', 'light: claude-haiku-5-5', 'claude-fable-5-2', 'claude-code is a CLI']) {
     assert.deepEqual(rules(good), [], good);
   }
 });
 
 test('retired-model follows CURRENT_CLAUDE, not a hardcoded list', () => {
-  assert.deepEqual(retiredModels('claude-sonnet-5-5'), []);
+  assert.deepEqual(retiredModels('claude-sonnet-5-6'), []);
   const saved = CURRENT_CLAUDE.sonnet;
   CURRENT_CLAUDE.sonnet = [6, 0];
   try {
-    assert.deepEqual(retiredModels('claude-sonnet-5-5'), ['claude-sonnet-5-5']);
+    assert.deepEqual(retiredModels('claude-sonnet-5-6'), ['claude-sonnet-5-6']);
   } finally {
     CURRENT_CLAUDE.sonnet = saved;
   }

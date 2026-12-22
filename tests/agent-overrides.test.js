@@ -249,15 +249,20 @@ test('i298 · doctor names the edited agents with the way back, and the model th
 test('an agent file rsc wrote with the previous Anthropic ids is recognised as rsc\'s and upgraded', () => {
   // The Anthropic tier ids moved to the current generation. A file an earlier release wrote, with no
   // digest to vouch for it, must still read as rsc's — otherwise the upgrade keeps it as the user's
-  // and the project stays pinned to the old model. Both targets that render Anthropic ids, both tiers.
+  // and the project stays pinned to the old model. Both targets that render Anthropic ids, both tiers,
+  // every earlier generation: a project can skip releases.
   const cases = [
-    ['cursor', 'balanced', 'claude-sonnet-5-5', 'claude-sonnet-4-6'],
-    ['cursor', 'heavy', 'claude-opus-5-5', 'claude-opus-4-8'],
-    ['copilot', 'balanced', 'claude-sonnet-5-5', 'claude-sonnet-4-6'],
-    ['copilot', 'heavy', 'claude-opus-5-5', 'claude-opus-4-8'],
+    ['cursor', 'balanced', 'claude-sonnet-5-6', 'claude-sonnet-5-5'],
+    ['cursor', 'balanced', 'claude-sonnet-5-6', 'claude-sonnet-4-6'],
+    ['cursor', 'heavy', 'claude-opus-5-6', 'claude-opus-5-5'],
+    ['cursor', 'heavy', 'claude-opus-5-6', 'claude-opus-4-8'],
+    ['copilot', 'balanced', 'claude-sonnet-5-6', 'claude-sonnet-5-5'],
+    ['copilot', 'balanced', 'claude-sonnet-5-6', 'claude-sonnet-4-6'],
+    ['copilot', 'heavy', 'claude-opus-5-6', 'claude-opus-5-5'],
+    ['copilot', 'heavy', 'claude-opus-5-6', 'claude-opus-4-8'],
   ];
   for (const [target, tier, now, before] of cases) {
-    const cwd = tmp(`previous-ids-${target}-${tier}`);
+    const cwd = tmp(`previous-ids-${target}-${tier}-${before}`);
     writeAgents(target, cwd, tier, ['developer']);
     const dev = agentPath(target, cwd, 'developer');
     assert.match(read(dev), new RegExp(now), `${target}/${tier}`);

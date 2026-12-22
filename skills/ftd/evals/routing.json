@@ -1,9 +1,9 @@
 {
   "about": "Fixture corpus for the three-lane decisor. The decisor is prose and judgement — chosen deliberately over deterministic signals — so this corpus is the mechanism that makes it checkable (P2). Scored by the behaviour eval, not by npm test; what npm test checks is that the corpus stays honest: every lane represented, every case reasoned, and the cases this lane exists because of still present.",
   "lanes": {
-    "answer": "information only; writes nothing, creates no artifact",
+    "answer": "information only; writes nothing, except the report a skill exists to deliver",
     "ftd": "authorised change, ordinary; one feature document",
-    "asdd": "the ASDD chain (review inside every task), entered by the agent for big or complex work"
+    "asdd": "the ASDD chain (review inside every task), entered by the agent when decisions affect each other or open doubts change the result; size alone never selects it"
   },
   "cases": [
     { "request": "¿Por qué el login tarda tanto en producción?", "expect": "answer", "why": "investigation; nothing authorises a change" },

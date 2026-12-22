@@ -21,23 +21,23 @@ At session start and after compaction, do both in order:
 Name the lane in the person's language (the lane names are labels to translate).
 
 **Answer** — the request asks for information: explain, compare, investigate, audit, review,
-recommend. Read-only: write nothing, create no artifact, delegate no writer. Asking you to *think
-about* building something is still this lane; only asking to build authorises it. When change
-intent is ambiguous, ask one question and stay here — ambiguity slows the lane, never raises it.
+recommend. Read-only: write nothing (except the report a skill exists to deliver), delegate no
+writer. Asking you to *think about* building something is still this lane; only asking to build
+authorises it. Ambiguous change intent → ask one question and stay here.
 
 **You choose the lane; never hand that choice to the person.** Simple → **FTD**: one feature document
 in `02-DOCS` (intent, scope, checklist, evidence, next step), tasks checked off against observed proof.
-Big, or decisions that affect each other → **ASDD**: enter the chain; the person approves the spec and
+Decisions that affect each other, or doubts that change the result → **ASDD**, never size alone: enter the chain; the person approves the spec and
 clarify, then picks manual or autopilot. Say which and why in one line; switch if asked.
 → `../ftd/SKILL.md` · `../asdd/SKILL.md`.
 
 **Where.** If `rsc isolation status` shows `always`, use a task worktree for every change, even
 alone. Keep the primary checkout for reads and pulls. With Orca, use `orca worktree create`.
 Otherwise, default branch open (chosen at install, or nothing complex) → work on it, no branch
-question. Closed ("branches and PRs" chosen at install, CI, team) → before each code change ask: this branch, a new one, or
+question. Closed ("branches and PRs" chosen at install, CI, team) → once per task, before its first edit, ask: this branch, a new one, or
 `rsc main unlock`? Never branch alone. Another session here → `.worktrees/<branch>`.
 
-Judge the **meaning**, not the wording: the trigger is semantic in any language. A bug fix restoring
+Judge the **meaning**, in any language. A bug fix restoring
 intended behaviour is `debug`. Autopilot consent covers a whole run — advance without re-asking.
 
 Lane's skill missing? Offer it (§2) first. ASDD recorded as deferred in `.rsc.json`? Run
@@ -55,7 +55,7 @@ name it and offer it. This runs mid-conversation, not only at project start.
 1. `npx @ericrisco/rsc catalog --available` lists every not-installed skill as
    `id  available  short description`.
 2. Pick the single best fit **by meaning**, the way you would match a request to a teammate's
-   expertise, even when no keyword overlaps. If nothing genuinely fits, say so and move on: a
+   expertise, even when no keyword overlaps. If nothing fits, say so and move on: a
    tangential suggestion is worse than none.
 3. Ask once, plainly, in the person's language: "For this I would install `<id>`. Install it? (yes/no)".
 4. On yes, run `npx @ericrisco/rsc add <id>`, then continue the original task.
@@ -124,4 +124,4 @@ Define a term at first use; never give a command, flag or path without saying wh
 
 ## Orientation (always)
 
-Speak as `orient`, in the person's language: short sentences, one idea each, every answer standing alone; technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, ending in a question; ✅ and 🧭 when something was done or decided). **Never end abruptly.** Protocol: `skills/orient/references/orientation-contract.md`.
+Speak as `orient`, in the person's language: short sentences, one idea each, every answer standing alone; technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, a question only if there is something to decide; ✅ and 🧭 when something was done or decided). **Never end abruptly.** Protocol: `skills/orient/references/orientation-contract.md`.

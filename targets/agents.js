@@ -21,18 +21,23 @@ import {
 // contract, the id is yours to change. `light` is deliberately absent: the developer floor is
 // `balanced`.
 const TIER_MODEL = {
-  anthropic: { balanced: 'claude-sonnet-5-5', heavy: 'claude-opus-5-5' },
+  anthropic: { balanced: 'claude-sonnet-5-6', heavy: 'claude-opus-5-6' },
   google: { balanced: 'gemini-2.5-flash', heavy: 'gemini-2.5-pro' },
   openai: { balanced: 'gpt-6.2-sol', heavy: 'gpt-6.2-astra' },
 };
 
-// The ids earlier releases wrote into agent files. Never rendered for a new file: they only
-// let `knownRenderings` recognise a file rsc wrote before the ids moved, so an upgrade replaces it
-// instead of keeping it as the user's.
-const PREVIOUS_TIER_MODEL = {
-  openai: { balanced: 'gpt-5.1-mini', heavy: 'gpt-5.1' },
-  anthropic: { balanced: 'claude-sonnet-4-6', heavy: 'claude-opus-4-8' }, // prompt-audit: allow retired-model — recognises agent files written by earlier rsc releases
+// Every id an earlier release wrote into agent files, oldest first. Never rendered for a new file:
+// they only let `knownRenderings` recognise a file rsc wrote before the ids moved, so an upgrade
+// replaces it instead of keeping it as the user's. When TIER_MODEL moves, ADD the old pair here: a
+// project can skip releases, so dropping a generation strands its files on the old model.
+const PREVIOUS_TIER_MODELS = {
+  openai: [{ balanced: 'gpt-5.1-mini', heavy: 'gpt-5.1' }],
+  anthropic: [
+    { balanced: 'claude-sonnet-4-6', heavy: 'claude-opus-4-8' }, // prompt-audit: allow retired-model — recognises agent files written by earlier rsc releases
+    { balanced: 'claude-sonnet-5-5', heavy: 'claude-opus-5-5' }, // prompt-audit: allow retired-model — recognises agent files written by rsc 5.0 and earlier
+  ],
 };
+const previousModels = (provider) => (tier) => PREVIOUS_TIER_MODELS[provider].map((pair) => pair[tier]);
 
 // Per-target agent capability: where the file goes, its format, and how the model value
 // is written for that tool. Targets absent here have no installable file-based agents
@@ -41,17 +46,17 @@ const PREVIOUS_TIER_MODEL = {
 const AGENT_TARGETS = {
   claude: { dir: '.claude/agents', ext: '.md', format: 'md', toolsFormat: 'claude', model: (t) => (t === 'heavy' ? 'opus' : 'sonnet') },
   junie: { dir: '.junie/agents', ext: '.md', format: 'md', model: (t) => (t === 'heavy' ? 'opus' : 'sonnet') },
-  cursor: { dir: '.cursor/agents', ext: '.md', format: 'md', model: (t) => TIER_MODEL.anthropic[t], previousModel: (t) => PREVIOUS_TIER_MODEL.anthropic[t] },
+  cursor: { dir: '.cursor/agents', ext: '.md', format: 'md', model: (t) => TIER_MODEL.anthropic[t], previousModels: previousModels('anthropic') },
   // #298 — OpenCode is the one tool people point at a local model or another provider per session, so
   // its agents INHERIT the session model by default (`model: null` → no `model:` line) and only carry
   // one when the project pins it (`agentModels.opencode` in .rsc.json). And its `tools` map is
   // restrict-only: rsc never grants a tool there, it can only take away what a role never declared,
   // so a stricter project permission policy is never loosened by an rsc agent.
-  opencode: { dir: '.opencode/agents', ext: '.md', format: 'md', mode: 'subagent', toolsFormat: 'restrict', model: () => null, legacyModel: (t) => `anthropic/${PREVIOUS_TIER_MODEL.anthropic[t]}` },
+  opencode: { dir: '.opencode/agents', ext: '.md', format: 'md', mode: 'subagent', toolsFormat: 'restrict', model: () => null, legacyModel: (t) => `anthropic/${PREVIOUS_TIER_MODELS.anthropic[0][t]}` },
   gemini: { dir: '.gemini/agents', ext: '.md', format: 'md', model: (t) => TIER_MODEL.google[t] },
-  copilot: { dir: '.github/agents', ext: '.agent.md', format: 'md', model: (t) => TIER_MODEL.anthropic[t], previousModel: (t) => PREVIOUS_TIER_MODEL.anthropic[t] },
+  copilot: { dir: '.github/agents', ext: '.agent.md', format: 'md', model: (t) => TIER_MODEL.anthropic[t], previousModels: previousModels('anthropic') },
   kiro: { dir: '.kiro/agents', ext: '.json', format: 'json', model: (t) => (t === 'heavy' ? 'claude-opus-4' : 'claude-sonnet-4') }, // prompt-audit: allow retired-model — Kiro's own model names, not Anthropic API ids; change them when Kiro lists newer ones
-  codex: { dir: '.codex/agents', ext: '.toml', format: 'toml', model: (t) => TIER_MODEL.openai[t], previousModel: (t) => PREVIOUS_TIER_MODEL.openai[t] },
+  codex: { dir: '.codex/agents', ext: '.toml', format: 'toml', model: (t) => TIER_MODEL.openai[t], previousModels: previousModels('openai') },
 };
 
 export const AGENT_TARGET_IDS = Object.keys(AGENT_TARGETS);
@@ -321,13 +326,13 @@ function knownRenderings(target, cwd, agent) {
     if (target === 'codex' && agent.tools) {
       out.add(renderToml(resolveModel(target, cwd, tier), agent, true));
       out.add(renderToml(spec.model(tier), agent, true));
-      out.add(renderToml(spec.previousModel(tier), agent, true));
+      for (const id of spec.previousModels(tier)) out.add(renderToml(id, agent, true));
     }
     if (target === 'claude') {
       out.add(renderAgent(target, spec, resolveModel(target, cwd, tier), agent, 'list'));
       out.add(renderAgent(target, spec, spec.model(tier), agent, 'list'));
     }
-    if (spec.previousModel) out.add(renderAgent(target, spec, spec.previousModel(tier), agent));
+    for (const id of spec.previousModels?.(tier) ?? []) out.add(renderAgent(target, spec, id, agent));
     if (spec.legacyModel) out.add(renderAgent(target, spec, spec.legacyModel(tier), agent, 'map'));
   }
   return out;

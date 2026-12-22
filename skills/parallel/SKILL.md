@@ -87,8 +87,8 @@ Each unit reports **one of four statuses** — it does not guess or hack around 
 - `NEEDS_CONTEXT` — something it needed (an interface, a constraint) was not in its brief.
 
 On `BLOCKED`/`NEEDS_CONTEXT`, **never re-dispatch the same brief to the same model unchanged** —
-change something first: add the missing interface/constraint, fix the dependency, or escalate the
-tier for a genuinely hard unit. An identical re-run burns budget without progress. A `BLOCKED` unit
+change something first: add the missing interface/constraint, fix the dependency, or, when routing is
+enabled, escalate the tier for a genuinely hard unit. An identical re-run burns budget without progress. A `BLOCKED` unit
 is a partition signal too: if it blocked on another unit, the two were not independent — re-partition.
 
 Every subagent result must also report:

@@ -46,9 +46,9 @@ back — you do not write feature code anyway.
 4. **Read the register.** Open `02-DOCS/wiki/harness/user-profile.md` and read `technical_level`.
    It picks technical terms or plain words with analogies at each checkpoint (see "Checkpoints"
    below). No profile yet → use analogies, and ask before any irreversible step.
-5. **Confirm isolation.** Default branch open for this project → work on it. Closed → stop before
-   the first commit and ask: this branch, a new one, or unlock (`worktrees`)? Never branch on your
-   own; another session in this folder makes the worktree mandatory.
+5. **Confirm isolation.** Default branch open for this project → work on it. Closed → use the
+   answer given at `plan`; if there is none, ask once for the whole build: this branch, a new one, or unlock
+   (`worktrees`)? Never branch on your own; another session in this folder makes the worktree mandatory.
 6. **Scan the tasks for independence.** Mark which tasks share files/state and which are disjoint.
    Disjoint clusters are candidates for `parallel`; everything else runs in order.
 
@@ -117,12 +117,12 @@ review of the task, this first one included. Round 1 is the task's first review,
 | 1 | one fresh-context reviewer; frozen brief in `references/per-task-review.md` |
 | 2 | the three refuters (`refuter-correctness` · `refuter-security` · `refuter-tests`) in parallel, using the dispatch names in `../review/SKILL.md` (Codex pairs each `agent_type` with a unique underscore `task_name`); then `review ledger panel <slug>/<task> --lenses correctness,security,tests` — the push gate checks it. Wait for every reviewer inside the turn; never end the turn to ask whether to continue |
 
-Every reviewer gets the **spec**, the **diff as a file** (`scripts/review-package <BASE> <HEAD>`, BASE
-= the task's *recorded* base sha, never `HEAD~1`), the **surrounding code** at that sha (not just the
-hunk), the task's done-check, its **Interfaces → Produces** and the plan's **§0 Global Constraints**.
-Never your session reasoning. **Anti-pre-judging (hard rule):** the dispatch never says what not to
-flag, pre-rates a severity, or explains why a choice is fine — a stated rationale never downgrades a
-finding.
+The tier-1 reviewer gets the **spec**, the **diff as a file** (`scripts/review-package <BASE> <HEAD>`, BASE = the
+task's *recorded* base sha, never `HEAD~1`), the **surrounding code** at that sha (not just the hunk), the task's
+done-check, its **Interfaces → Produces** and the plan's **§0 Global Constraints**. Each tier-2 refuter gets the four
+inputs `../review/SKILL.md` names, and nothing else. At either tier, never your session reasoning. **Anti-pre-judging
+(hard rule):** the dispatch never says what not to flag, pre-rates a severity, or explains why a choice is fine — a
+stated rationale never downgrades a finding.
 
 ### d) Consolidate, verify, record
 
@@ -245,11 +245,11 @@ test output. You merge the branches, then run the *combined* test suite before t
 green-in-isolation is not green-together. Hand the orchestration to `parallel`; keep the TDD
 discipline inside each branch.
 
-**Dispatch implementation work to the `developer` subagent.** rsc installs a `developer` agent
-pinned to the balanced tier (Sonnet by default, chosen at onboarding, never `light`). When you
-delegate a task or fan out via `parallel`, dispatch it to that agent (e.g. Claude Code
-`subagent_type: developer`) so the bulk of TDD execution runs on the cheaper-but-capable model
-while you stay on the session model to orchestrate. Full rationale: `../asdd/references/model-routing.md`.
+**When a task is worth delegating, dispatch it to the `developer` subagent.** Delegation pays for sizeable tasks
+that are independent of each other. Every subagent reads its context from scratch and you then read its report, so
+do a task you can finish in a handful of tool calls yourself. rsc installs the `developer` agent pinned to the
+balanced tier (Sonnet by default, chosen at onboarding, never `light`), so delegated work also runs on the cheaper
+model (e.g. Claude Code `subagent_type: developer`). Full rationale: `../asdd/references/model-routing.md`.
 
 ### The dispatch contract (carriers, statuses, escalation)
 
@@ -274,10 +274,10 @@ each dispatch self-sufficient and make its return machine-checkable:
   - `BLOCKED` — cannot proceed (failing dependency, contradiction, missing access). Stops; does not
     hack around it.
   - `NEEDS_CONTEXT` — a `Consumes`/constraint it needed was not in the brief. Stops; names what's missing.
-- **Never force the same model to retry unchanged.** On `BLOCKED`/`NEEDS_CONTEXT` you must *change
-  something* before re-dispatching: add the missing context/interface, fix the dependency, or
-  escalate the tier (balanced → heavy) for a genuinely hard sub-problem. Re-running an identical
-  prompt on an identical model is how a loop burns budget without progress.
+- **Never force the same model to retry unchanged.** On `BLOCKED`/`NEEDS_CONTEXT` you must *change something*
+  before re-dispatching: add the missing context/interface, fix the dependency, or, when routing is enabled,
+  escalate the tier (balanced → heavy) for a genuinely hard sub-problem. Re-running an identical prompt on an
+  identical model is how a loop burns budget without progress.
 
 ## Model tier — `balanced` (opt-in routing)
 
@@ -396,4 +396,4 @@ branch. Parked tasks travel in the decision queue for the human.
 
 ## Orientation (always)
 
-Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, ending in a question; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)
+Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, a question only if there is something to decide; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)

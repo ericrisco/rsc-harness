@@ -132,12 +132,12 @@ const ANNOUNCEMENT = {
 ===== rsc · equipo seguro por defecto =====
 ACTION: díselo a la persona en pocas líneas, una vez, antes de su petición:
 1. Si la rama principal está abierta (proyectos sencillos), el agente trabaja en ella sin preguntar.
-   Si está cerrada (código a largo plazo, CI o equipo), pregunta antes de cada cambio: ¿esta rama,
-   una nueva, o desbloquear? Nunca abre una rama por su cuenta. Cambiarlo: «desbloquea main» o «bloquea main».
+   Si está cerrada (código a largo plazo, CI o equipo), pregunta una vez al empezar cada tarea:
+   ¿esta rama, una nueva, o desbloquear? Nunca abre una rama por su cuenta. Cambiarlo: «desbloquea main» o «bloquea main».
 2. Si otra sesión de un asistente está trabajando en esta misma carpeta, el trabajo nuevo va a un
    worktree en .worktrees/<rama>/. Para no hacerlo: «no uses worktrees».
-3. El agente elige solo entre FTD (lo sencillo) y SDD (lo grande o complejo) y lo dice; se puede
-   pedir el otro.
+3. El agente elige solo entre FTD (lo sencillo) y ASDD (decisiones que dependen unas de otras) y lo
+   dice; se puede pedir el otro.
 4. Las herramientas (01-TOOLS/) y la wiki (02-DOCS/wiki/, attachments/) viajan al equipo por la
    rama rsc/knowledge y llegan a la principal dentro de las PRs. Para apagarlo: rsc knowledge-sync off.
 ==============================================
@@ -146,13 +146,13 @@ ACTION: díselo a la persona en pocas líneas, una vez, antes de su petición:
 ===== rsc · team-safe by default =====
 ACTION: tell the person in a few lines, once, before their request, in their language:
 1. If the default branch is open (simple projects), the agent works on it without asking.
-   If it is closed (long-lived code, CI or a team), it asks before each change: this branch,
-   a new one, or unlock? It never opens a branch on its own. To change it: "unlock main" or
+   If it is closed (long-lived code, CI or a team), it asks once at the start of each task: this
+   branch, a new one, or unlock? It never opens a branch on its own. To change it: "unlock main" or
    "lock main" (rsc main unlock | lock).
 2. If another assistant session is working in this same folder, new work goes to a worktree in
    .worktrees/<branch>/. To turn that off: "don't use worktrees" (rsc isolation off).
-3. The agent picks between FTD (simple work) and SDD (large or complex work) and says which; you
-   can ask for the other.
+3. The agent picks between FTD (simple work) and ASDD (decisions that depend on each other) and
+   says which; you can ask for the other.
 4. Tools (01-TOOLS/) and the wiki (02-DOCS/wiki/, attachments/) travel to the team on the
    rsc/knowledge branch and reach the default branch inside pull requests. Off: rsc knowledge-sync off.
 ==========================================

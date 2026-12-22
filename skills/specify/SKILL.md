@@ -1,6 +1,6 @@
 ---
 name: specify
-description: "Use when a feature, change, or product idea is still fuzzy and must become an approved WHAT/WHY spec before any planning or code — the brainstorming front door of ASDD stage 2 (Spec). Turns a one-line intent into problem, goals, users, out-of-scope, the four ASDD questions (what the user can do, what result they get, what it must respect, how it proves it) and acceptance criteria, via frontier-round dialogue and 2-3 approaches with a recommendation, carrying zero implementation detail. Fires whenever someone jumps to HOW before WHAT is agreed, in any language. NOT the technical plan (that is `plan`), NOT the de-risking ambiguity sweep (that is `clarify`), NOT project-wide principles (that is `constitution`)."
+description: "Use when a feature, change, or product idea is still fuzzy and must become an approved WHAT/WHY spec before any planning or code — the brainstorming front door of ASDD stage 2 (Spec). Turns a one-line intent into problem, goals, users, out-of-scope, the four ASDD questions (what the user can do, what result they get, what it must respect, how it proves it) and acceptance criteria, via one-question-at-a-time dialogue and 2-3 approaches with a recommendation, carrying zero implementation detail. Fires whenever someone jumps to HOW before WHAT is agreed, in any language. NOT the technical plan (that is `plan`), NOT the de-risking ambiguity sweep (that is `clarify`), NOT project-wide principles (that is `constitution`)."
 tags: [sdd, spec, requirements]
 recommends: [clarify, plan]
 profiles: [core, full]
@@ -58,7 +58,7 @@ This phase's default model tier is **`balanced`** — it drafts the what/why spe
 
 Before asking anything, read `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. It picks the register — technical terms, or plain words with everyday analogies — and nothing else; the method is the same for every reader:
 
-- Infer aggressively from the intent and any existing wiki/constitution. Ask only the questions whose answer would change the contract — one round per frontier, never crossing a dependency.
+- Infer aggressively from the intent and any existing wiki/constitution. Ask only the questions whose answer would change the contract — one at a time, never crossing a dependency.
 - Give one line of *why* per question, in the `orient` voice; record each requirement with the trade-off you inferred.
 - For a `non-technical` reader, say in one sentence what a spec is, and phrase each option as a concrete example to react to.
 
@@ -66,7 +66,7 @@ If no profile exists, use analogies and keep questions plain. Never assume fluen
 
 ## FRAME before you ask anything — from `idea-refinement`
 
-Before the frontier round, write five lines. They are the FRAME block of `../idea-refinement/SKILL.md`:
+Before the first question, write five lines. They are the FRAME block of `../idea-refinement/SKILL.md`:
 
 - **Actor** — who is struggling, and in what situation?
 - **Current workaround** — what do they do today, *including doing nothing*?
@@ -80,18 +80,18 @@ If the idea arrives phrased as a feature ("an AI dashboard"), FRAME is where it 
 
 Ceremony scales with the stakes here as everywhere: FRAME earns its five lines on anything with real scope, and on a small change it collapses to the one line that matters.
 
-## Questioning discipline — ask the frontier, never cross a dependency
+## Questioning discipline — one question at a time, never cross a dependency
 
-The failure mode of specs is the wall of twenty questions. The cure is not one question per turn: that spends a turn of the user's time per question even when the questions do not touch each other. The cure is the **frontier**.
+The failure mode of specs is the wall of questions: a batch makes the person triage instead of decide. The cure is fewer questions, asked one by one, in the order that settles the most. The **frontier** is how you pick the next one.
 
 1. **Infer first.** Read the `constitution` (`02-DOCS/wiki/sdd/constitution.md`), the existing wiki, and sibling specs. Fill every section you reasonably can from what already exists.
 2. **Ask only the gaps that change the contract.** A gap earns a question only if a different answer would move scope, a goal, a user, or an acceptance criterion. Cosmetic gaps become typed *points to clarify*, not questions.
-3. **Ask the whole frontier in one round.** The frontier is every remaining gap whose prerequisites are already settled — the questions you can ask *now* without guessing at answers you have not heard yet. Number them, give each your recommended answer, then wait. Where the harness offers a native question selector, use it; where it does not, emit the same round as numbered text.
-4. **Never cross a dependency.** A gap whose answer depends on another question open in *this* round belongs to a later round. Recompute the frontier after every set of answers: settled decisions push it outward and unblock what waited on them. If an answer redefines a question you already emitted in the same round, discard that question out loud and re-ask it next round rather than using an answer given under a premise that just moved.
-5. **Facts are your job; decisions are the user's.** When a frontier question needs a fact from the environment, go find it — and do not block on it. A running search is an unsettled prerequisite, so only the questions downstream of it wait; ask the rest of the frontier now.
+3. **Ask one question, then wait.** The frontier is every remaining gap whose prerequisites are already settled — the questions you could ask *now* without guessing at answers you have not heard yet. Keep that list to yourself and ask the one whose answer changes the contract most, with your recommended answer first. Where the harness offers a native question selector, use it with that single question; where it does not, ask in text.
+4. **Never cross a dependency.** A gap whose answer depends on another still-open one waits for it. Recompute the frontier after every answer: a settled decision unblocks what waited on it, and often removes a question you were about to ask.
+5. **Facts are your job; decisions are the user's.** When a question needs a fact from the environment, go find it — and do not block on it. A running search is an unsettled prerequisite, so only the questions downstream of it wait; ask another one from the frontier meanwhile.
 6. **When inference and asking both fail, type it.** Anything unresolved becomes a typed entry in *Points to clarify* — the handoff contract to `clarify`, not a defect.
 
-A frontier of one is one question, and needs no apology. A frontier of zero is no question at all: never invent one to look diligent.
+An empty frontier is no question at all: never invent one to look diligent.
 
 ## What a good spec contains
 
@@ -167,8 +167,8 @@ Run these in order. It is a collaborative dialogue, not a form you fill in silen
                             actually make. No verdict on the idea. No objection to make? Say so, one line
 3b. FRAME (idea-refinement)→ actor · current workaround incl. doing nothing · desired progress ·
                             constraints · known vs assumed; "don't build it" enumerated as a direction
-4. ASK the frontier       → only gaps that change the contract; whole frontier per round, numbered, each
-                            with your recommendation; never cross a dependency; wait, record, recompute
+4. ASK one at a time      → only gaps that change the contract; the most decisive first, with your
+                            recommendation; never cross a dependency; wait, record, recompute
 5. PROPOSE 2-3 approaches → distinct directions with honest trade-offs; lead with your recommendation and why
 6. PRESENT the design     → section by section (problem, users, behaviour, acceptance), scaled to complexity;
                             after EACH section ask "does this look right?" and adjust before moving on
@@ -326,7 +326,7 @@ The proposal is allowed to mention options and tradeoffs; the spec that follows 
 
 ## Anti-patterns → STOP
 
-Only failures with no positive statement elsewhere in this skill. The rules about the frontier, the
+Only failures with no positive statement elsewhere in this skill. The rules about questioning, the
 constitution, the 2-3 approaches, the gate, and answer-is-not-approval are stated positively above
 (§Questioning discipline, §Detect the moment, the pass, §Approval is its own exchange) and are not
 repeated here as prohibitions: naming a behaviour makes it more available, not less.
@@ -386,9 +386,9 @@ If `clarify` surfaces answers, they get baked back into this same spec file. Onl
 - `../plan/SKILL.md` — turns the de-risked spec into a technical implementation plan (the HOW).
 - `../harness/SKILL.md` — the 02-DOCS wiki + user profile + decisions log this skill honors.
 - `references/spec-template.md` — the exact section template written to `02-DOCS/wiki/sdd/specs/<slug>.md`.
-- `references/eliciting-requirements.md` — inference checklist + the frontier-round elicitation pattern.
+- `references/eliciting-requirements.md` — inference checklist + the one-question elicitation pattern.
 
 ## Orientation (always)
 
-Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, ending in a question; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)
+Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, a question only if there is something to decide; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)
 
