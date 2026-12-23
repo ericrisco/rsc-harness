@@ -25,9 +25,10 @@ test('nothing is released unless the gates passed, and the gates run without per
   assert.match(jobs.gates, /run: npm test\n/);
   assert.match(jobs.gates, /run: npm ci\n/);
   assert.doesNotMatch(yml, /continue-on-error|\n {4}if: (?!needs\.news)/);
-  assert.doesNotMatch(jobs.gates, /\n {8}if:/);
+  assert.doesNotMatch(jobs.gates, /\n {6}(- | {2})if:/);
   assert.match(jobs.release, /\n {4}needs: (gates|\[gates\])\n/);
   assert.match(jobs.release, /ref: \$\{\{ needs\.gates\.outputs\.sha \}\}/);
-  assert.match(jobs.release, /\n {8}if: github\.run_attempt > 1\n/, 'a re-run does not publish old code');
+  assert.match(jobs.release, /\n {8}if: github\.run_attempt > 1\n {8}run: \|\n {10}if \[ "\$\(git rev-parse HEAD\)" != "\$\(git rev-parse origin\/main\)" \]; then\n.*\n {12}exit 1\n {10}fi\n[\s\S]* publish --access/, 'a re-run does not publish old code');
   assert.deepEqual(jobs.release.match(/\bnpm (ci|i|install|test|t|run|exec)\b.*|node --test.*/g), ['npm ci --omit=dev --ignore-scripts']);
+  assert.doesNotMatch(jobs.release, /\bnpx (?!-y npm@11\.)|\bnpm clean-install|\b(ba)?sh \S|\bnode \S+\.m?js/, 'no other tool next to id-token');
 });
