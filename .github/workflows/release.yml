@@ -7,7 +7,11 @@ name: release
 # The version-bump commit carries "[skip ci]" so it does NOT re-trigger this
 # workflow (no publish loop).
 #
-# Requires repo secret NPM_TOKEN (npm automation token). Needs main to allow
+# npm trusts this file, from the `npm` environment (main only), through OIDC: there is no token to
+# store or renew. Set up once with
+#   npm trust github @ericrisco/rsc --file release.yml --repo ericrisco/rsc-harness --env npm --allow-publish
+# and publish within two days: npm drops a trust that has never published. Then remove it and repeat.
+# Renaming this file or that environment breaks publishing until npm is told. Needs main to allow
 # the GITHUB_TOKEN to push (no protection rule blocking Actions, or use a PAT).
 #
 # After publishing to npm it also cuts a GitHub Release for the new tag, with
@@ -29,8 +33,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write      # push the version-bump commit + tag
-  id-token: write      # npm provenance via OIDC
+  contents: read
 
 jobs:
   # A run queued behind another can find the tip already released: two merges seconds apart, and
@@ -54,10 +57,14 @@ jobs:
             echo "released=false" >> "$GITHUB_OUTPUT"
           fi
 
-  release:
+  # Whatever runs in a job with id-token can publish, so the tests and every development dependency
+  # run here, without it. The next job releases exactly the commit these gates passed.
+  gates:
     needs: news
     if: needs.news.outputs.released != 'true'
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.tested.outputs.sha }}
     steps:
       # The tip of main, not the commit that triggered the run. Runs queue one behind the other
       # (concurrency above), and the one queued behind a release must start from that release's
@@ -68,11 +75,13 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
+      - id: tested
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
 
       - run: npm ci
 
@@ -89,6 +98,35 @@ jobs:
         run: npm run prompt:audit
       - name: originality
         run: npm run originality:check
+
+  release:
+    needs: gates
+    runs-on: ubuntu-latest
+    environment: npm       # npm only trusts this environment, and it only accepts main
+    permissions:
+      contents: write      # push the version-bump commit + tag
+      id-token: write      # npm trusted publishing and provenance, via OIDC
+    steps: # in this job the actions go by their exact commit: whatever runs here can publish
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.gates.outputs.sha }}
+          fetch-depth: 0
+      # "Re-run failed jobs" keeps the commit the gates passed back then. If main has moved, that is old
+      # code, and it would go out as the newest version.
+      - name: A re-run does not publish old code
+        if: github.run_attempt > 1
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+            echo "::error::main has moved since the gates ran; use Re-run all jobs"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - run: npm ci --omit=dev --ignore-scripts # what the manifest and prepublishOnly need, nothing else
 
       # --- bump version (auto-patch on push; chosen bump on manual run) ---------
       - name: Configure git identity
@@ -148,9 +186,8 @@ jobs:
         id: publish
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # Trusted publishing needs npm 11.5.1 or later; Node 22 carries npm 10. Provenance is automatic.
+          npx -y npm@11.21.3 publish --access public
       # main can advance while this job runs (a PR merging behind it), which rejects the push as
       # non-fast-forward — so rebase and retry. Tagging is deliberately NOT part of this step:
       # a rebase rewrites the commit's sha, and a tag made beforehand would be left pointing at
