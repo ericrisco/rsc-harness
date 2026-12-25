@@ -410,6 +410,31 @@ fresh `finding-verifier` agent whose starting position is that the finding is fa
 merge only if the verifier reproduces or traces it. You get "11 reported → 4 unique → 2 confirmed",
 with the refuted ones listed and their reason.
 
+### Fast feedback for a visual fix
+
+Suppose a page title clips on narrow screens. In ASDD, `testing.commands.apply` tells the agent
+which affected tests to run while fixing it. `testing.commands.verify` lists the project checks
+to run before merging. In `02-DOCS/wiki/sdd/config.yaml`, adapt this example to scripts your
+project already defines. Keep any existing required checks.
+
+```yaml
+testing:
+  commands:
+    apply:
+      - "npm run test:title"
+    verify:
+      - "npm run verify"
+```
+
+Here `test:title` reproduces the clipping, then checks the fixed page at mobile and desktop widths
+with a long title and enlarged text. During the final check, `verify` runs the full suite, lint,
+type checks, build and dependency audit. Start independent CI jobs in parallel to shorten the wait.
+
+Before deploying, confirm the page looks right and all required checks passed. Only defer optional
+checks, such as a wider device matrix, to a nightly job your team has set up. If the fix touches
+shared styles or components, or you cannot bound its impact, run the full suite early and include
+all affected pages. These lists guide the agent. They do not schedule jobs or change CI rules.
+
 ### It talks so you understand
 
 - **Short sentences, one idea each,** in the style of ASD-STE100 (the controlled writing of aircraft
