@@ -26,10 +26,14 @@ const DEPLOY = ['Dockerfile', 'docker-compose.yml', 'docker-compose.yaml', 'comp
   'app.yaml', 'serverless.yml', 'wrangler.toml', 'k8s', 'helm', 'Chart.yaml'];
 const TEAM_COMMITS = 50;
 
-function git(root, args) {
+function gitOutput(root, args) {
   try {
-    return execFileSync('git', args, { windowsHide: true, cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000 }).trim();
+    return execFileSync('git', args, { windowsHide: true, cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000 });
   } catch { return null; }
+}
+
+function git(root, args) {
+  return gitOutput(root, args)?.trim() ?? null;
 }
 
 const present = (root, rel) => {
@@ -104,10 +108,22 @@ export function isolationMode(root) {
 // The main checkout and a linked checkout have different Git metadata layouts.
 // Query Git so subdirectories, submodules and checkouts outside .worktrees/ work too.
 export function isPrimaryCheckout(here) {
-  const paths = git(here, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']);
-  if (!paths) return false;
-  const [own, common] = paths.split(/\r?\n/);
-  return own === common;
+  // A submodule can have a single Git directory even inside a linked worktree.
+  // Follow only Git's registered superprojects, never an arbitrary parent folder.
+  const seen = new Set();
+  while (!seen.has(here)) {
+    seen.add(here);
+    // Split raw lines: trimming the last one can point at a different superproject on POSIX.
+    const paths = gitOutput(here, [
+      'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-superproject-working-tree',
+    ]);
+    if (!paths) return seen.size > 1; // Outside Git, or an unresolved parent: keep the latter protected.
+    const [own, common, parent] = paths.split(/\r?\n/);
+    if (own !== common) return false;
+    if (!parent) return true;
+    here = parent;
+  }
+  return true; // A cycle cannot establish a linked checkout.
 }
 
 export function usesOrca(root) {

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from './helpers/scratch.js';
 import { basename, dirname, join } from 'node:path';
-import { trunkPolicy, trunkSignals, defaultBranchName, UNLOCK } from '../targets/trunk-policy.mjs';
+import { trunkPolicy, trunkSignals, defaultBranchName, isPrimaryCheckout, UNLOCK } from '../targets/trunk-policy.mjs';
 import { evaluate, effectiveDir, unquoted, COMMITS_HERE, MOVES_BRANCH } from '../targets/branch-guard.mjs';
 import { capture, otherActiveSessions, ACTIVE_WINDOW_MS } from '../targets/session-memory-core.mjs';
 import { isolationContext } from '../targets/session-memory-adapter.mjs';
@@ -625,4 +625,49 @@ test('#399 always reserves the primary checkout and permits work in a linked che
   assert.doesNotMatch(branchRuleLine(root), /git worktree add/);
   write(root, '.rsc/.no-worktree-isolation', '');
   assert.equal(await check(root, 'git switch -c feat/next'), null);
+});
+
+test('#412 isolation follows the enclosing checkout through real nested submodules', async () => {
+  const root = repo();
+  const lib = repo();
+  const submodule = (cwd, ...args) => git(cwd, '-c', 'protocol.file.allow=always', 'submodule', ...args);
+  submodule(lib, 'add', '-q', repo(), 'nested');
+  git(lib, 'commit', '-qm', 'nested');
+  submodule(root, 'add', '-q', lib, 'lib');
+  write(root, '.rsc.json', JSON.stringify({ isolation: 'always' }));
+  git(root, 'commit', '-qam', 'lib');
+  const task = join(root, '.worktrees', 'task');
+  git(root, 'worktree', 'add', '-qb', 'feat/task', task);
+  for (const cwd of [root, task]) submodule(cwd, 'update', '-q', '--init', '--recursive');
+
+  assert.equal(isPrimaryCheckout(mkdtempSync(join(tmpdir(), 'outside-'))), false);
+  const denials = {};
+  for (const rel of ['.', 'lib', 'lib/nested']) {
+    assert.equal(isPrimaryCheckout(join(root, rel)), true);
+    for (const action of ['commit', 'switch -c feat/x', 'merge origin/main']) {
+      const command = rel === '.' ? `git ${action}` : `git -C ${rel} ${action}`;
+      assert.match(await evaluate({ root, cwd: root, command }), /reserves the primary checkout/, command);
+      const reason = await evaluate({ root, cwd: task, command });
+      if (reason) denials[command] = reason;
+    }
+  }
+  assert.deepEqual(denials, {});
+  for (const rel of ['.', 'lib', 'lib/nested']) assert.equal(isPrimaryCheckout(join(task, rel)), false);
+
+  git(task, 'init', '-q', 'independent');
+  assert.equal(isPrimaryCheckout(join(task, 'independent')), true, 'a nested repo is not necessarily a submodule');
+  assert.match(await evaluate({ root, cwd: task, command: 'git -C independent commit' }), /reserves the primary checkout/);
+
+  // The default-branch rule still applies independently of isolation.
+  git(join(task, 'lib'), 'switch', '-q', 'main');
+  write(task, 'lib/.rsc/.no-trunk-open', '');
+  assert.match(await evaluate({ root, cwd: task, command: 'git -C lib commit' }), /closed for the agent/);
+
+  if (process.platform !== 'win32') {
+    const spaced = join(root, '.worktrees', 'spaced ');
+    git(root, 'worktree', 'add', '-qb', 'feat/spaced', spaced);
+    submodule(spaced, 'update', '-q', '--init');
+    assert.equal(isPrimaryCheckout(join(spaced, 'lib')), false, 'the trailing space belongs to the superproject path');
+    assert.equal(await evaluate({ root, cwd: spaced, command: 'git -C lib commit' }), null);
+  }
 });
