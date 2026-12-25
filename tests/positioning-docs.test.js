@@ -71,6 +71,14 @@ test('the README names the rsc family, the package name, and what goes to rsc or
   assert.match(top, /\*\*rsc-factory\*\* \| Not public yet: private beta\./);
   assert.doesNotMatch(top, /github\.com\/ericrisco\/rsc-factory/, 'no link to a repository nobody can open');
   assert.match(top, /### rsc and Brain together/);
-  assert.match(top, /do not sync with each other today/);
   assert.match(top, /source of truth/);
+});
+
+test('#406 the README distinguishes optional wiki sync from proposed federated memory', () => {
+  const together = surfaces.readme.split('### rsc and Brain together')[1]?.split('\n## ')[0] ?? '';
+  const text = together.replace(/\s+/g, ' ');
+  assert.doesNotMatch(text, /rsc has no Brain integration|They do not sync with each other today/i);
+  assert.match(text, /connect the wiki[^.]*one (?:named )?brain/i);
+  assert.match(text, /syncs? [^.]*Markdown in both directions/i);
+  assert.match(text, /federated memory.*issues\/406.*open proposal/i);
 });
