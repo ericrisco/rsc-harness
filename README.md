@@ -41,23 +41,30 @@ npx @ericrisco/rsc@latest onboard
 
 | Tool | What it is | Where |
 | --- | --- | --- |
-| **rsc** (this repo) | The harness: skills and working methods for your assistants, plus each project's knowledge in `02-DOCS/`, versioned with the code. | `npx @ericrisco/rsc onboard` |
+| **rsc** (this repo) | Skills and working methods for your assistants, plus each project's knowledge in `02-DOCS/`, versioned with the code by default. | `npx @ericrisco/rsc onboard` |
 | **rsc-brain** | A self-hosted knowledge server your agents reach over MCP: shared knowledge for one person or a team, across repositories. | [github.com/ericrisco/rsc-brain](https://github.com/ericrisco/rsc-brain) |
 | **rsc-factory** | Not public yet: private beta. | — |
 
 ### rsc and Brain together
 
-They answer different questions, so each piece of knowledge has one home:
+By default, Git is the source of truth for the project wiki in `02-DOCS/wiki/`. You can
+[connect the wiki](#where-it-lives-in-the-project-or-in-your-rsc-brain) to **one named brain**.
+Harness then syncs eligible Markdown in both directions. Projects connected to the same brain
+share its wiki, so only connect them if their readers should see the same documents. The
+[local session journal](#memory-between-sessions) stays on your machine.
 
-- **In the repo, with rsc (`02-DOCS/`)**: this project's decisions, specs, feature documents and
-  how-tos. They travel with the code, go through review in your pull requests, and git is their
-  source of truth.
-- **In Brain**: what several projects or several people need — team conventions, client facts,
-  lessons that apply beyond one repository. The Brain server is their source of truth.
+**To share just one lesson**, keep the project wikis separate. Suppose one team fixed a slow
+PostgreSQL query. In a shared brain, use **New page** to describe how to compare query plans
+with a sample query. Leave customer data, logs and the incident report in the private project.
+After publication, a second team with access can read the page without connecting either
+project's wiki to that brain.
 
-They do not sync with each other today: rsc has no Brain integration, and nothing in `02-DOCS/`
-reaches Brain (or the other way round) unless you or your agent put it there. If a decision from one
-project should apply to others, save it in Brain and link to it from the project's `02-DOCS/`.
+Harness does not sync one brain with another.
+[Federated memory (#406)](https://github.com/ericrisco/rsc-harness/issues/406) is an open
+proposal for sharing selected knowledge while projects keep separate memories. It also discusses
+promoting lessons from a task to the project, technology or organization level, and using separate
+or multiple Git repositories for memory. Harness does not automate that promotion or combine
+multiple memory repositories today.
 
 ## Your project has a way of working. Give it to your agent.
 
@@ -215,7 +222,7 @@ rsc brain disconnect                                             # back to files
 
 - **Nothing changes for the agent.** Skills still read and write `02-DOCS/wiki/*.md`. Those files become a
   working copy: changes come down before each message and go up when a turn ends.
-- **`connect` checks before it lets go.** Every document goes up, is read back and compared byte for byte.
+- **`connect` checks before it lets go.** Each eligible document goes up, is read back and compared byte for byte.
   Only then does git stop tracking it (`--keep-git` keeps both). A document the server cannot hold stays in git.
 - **Nobody's change is lost.** Edits from two people are merged. When they clash, your file stays as it is,
   theirs is put beside it, and you are told. Offline, work goes on and is sent later.
@@ -223,7 +230,8 @@ rsc brain disconnect                                             # back to files
 - **A server that suddenly lacks many documents takes nothing out of here.** The sync stops and says so. If they were removed on purpose: `rsc brain sync --accept-removals`; if the server lost them: `rsc brain connect --move` sends them again.
 - **Keys stay in your own configuration folder**, never in the project. Cloning a project connects nobody:
   each person runs `rsc brain connect` once. The project names a server, and a key only goes to the server it was made for.
-- Only the markdown in `02-DOCS/wiki/` moves. `01-TOOLS/`, `raw/` and `attachments/` stay where they were.
+- Only eligible Markdown in `02-DOCS/wiki/` moves. Brain sync excludes the personal profile, the
+  installation plan and agent instruction files. `01-TOOLS/`, `raw/` and `attachments/` stay where they were.
 - Everyone on the project needs rsc 5 or later: an older one does not know about the server.
 
 `01-TOOLS/` holds one folder per tool: `.env.example`, `CREDENTIALS.md`, a README and a
