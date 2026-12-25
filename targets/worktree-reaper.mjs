@@ -17,7 +17,10 @@
 // Imported by `.rsc/session-start.mjs` (the sweep) and by `scripts/rsc.js` (`rsc worktrees`), so the
 // rule exists once and both entry points cannot drift apart. Same shape as `sello.mjs`.
 import { readPolicy } from './risk-policy.mjs';
-import { existsSync, realpathSync, mkdirSync, readFileSync, readdirSync, writeFileSync, renameSync, chmodSync, copyFileSync } from 'node:fs';
+import {
+  existsSync, realpathSync, mkdirSync, readFileSync, readdirSync, writeFileSync, renameSync, chmodSync,
+  copyFileSync, openSync, closeSync, unlinkSync, lstatSync, readlinkSync, symlinkSync, constants,
+} from 'node:fs';
 import { join, resolve, dirname, basename, relative, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -596,18 +599,39 @@ export function autoReap(root) {
 }
 
 export const HOOK_MARKER = '# rsc-managed worktree cleanup (post-merge) v1';
+const HOOK_HEADER = `#!/bin/sh\n${HOOK_MARKER}`;
+
+function managedHook(path) {
+  const body = readFileSync(path, 'utf8');
+  return body === HOOK_HEADER || body.startsWith(HOOK_HEADER + '\n');
+}
+
+// A previous installer may have stopped between copying the foreign hook and publishing ours.
+function sameHookBackup(hook, current, local, backup) {
+  if (current.isSymbolicLink() && backup.isSymbolicLink()) {
+    return readlinkSync(hook, 'buffer').equals(readlinkSync(local, 'buffer'));
+  }
+  return current.isFile() && backup.isFile() && current.mode === backup.mode
+    && readFileSync(hook).equals(readFileSync(local));
+}
 
 // Every branch exits 0. That is the whole contract with git: this hook runs in the middle of
 // somebody's merge, and a cleanup that can turn a good merge into a failed one is a worse bug than
 // the accumulation it exists to fix. Missing node, missing reaper, broken reaper, unreadable repo —
 // all of them are "do nothing", never "fail".
-const HOOK_BODY = `#!/bin/sh
-${'# rsc-managed worktree cleanup (post-merge) v1'}
+const HOOK_BODY = `${HOOK_HEADER}
 # Retires worktrees whose work has just landed. Installed by rsc; safe to delete.
 # Turn it off for this project with: .rsc/.no-worktree-cleanup
-hook_dir=$(dirname "$0")
-if [ -x "$hook_dir/post-merge.rsc-local" ]; then
-  "$hook_dir/post-merge.rsc-local" "$@" || true
+# Stop cycles without suppressing a real merge in another repository.
+hook_dir=$(CDPATH= cd -P "$(dirname "$0")" && pwd -P) || exit 0
+case "$RSC_POST_MERGE_RUNNING" in *"|$hook_dir|"*) exit 0 ;; esac
+export RSC_POST_MERGE_RUNNING="$RSC_POST_MERGE_RUNNING|$hook_dir|"
+chained="$hook_dir/post-merge.rsc-local"
+if [ -f "$chained" ] && [ -x "$chained" ]; then
+  # Only a definite non-match may run. Old managed copies have no recursion guard.
+  if header=$(head -n 2 "$chained" 2>/dev/null) && [ "$header" != '${HOOK_HEADER}' ]; then
+    "$chained" "$@" || true
+  fi
 fi
 root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 command -v node >/dev/null 2>&1 || exit 0
@@ -675,21 +699,49 @@ export function installMergeHook(root) {
     }
     const hook = join(dir, 'post-merge');
     mkdirSync(dir, { recursive: true });
-    if (existsSync(hook)) {
-      const current = readFileSync(hook, 'utf8');
-      if (current.includes(HOOK_MARKER)) {
-        // Already ours. Rewrite so an older body converges, but never chain ourselves behind
-        // ourselves — repair runs this repeatedly and stacking would run the cleanup N times.
-        writeFileSync(hook, HOOK_BODY);
-        chmodSync(hook, 0o755);
-        return { installed: true, chained: existsSync(join(dir, 'post-merge.rsc-local')) };
-      }
-      renameSync(hook, join(dir, 'post-merge.rsc-local'));
-      chmodSync(join(dir, 'post-merge.rsc-local'), 0o755);
+    // All linked worktrees see this same lock. Publish by rename, so no reader can ever
+    // mistake a truncated rsc hook for a third-party hook and chain it back to itself.
+    const lock = hook + '.rsc-lock';
+    const local = hook + '.rsc-local';
+    let fd;
+    try { fd = openSync(lock, 'wx'); } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      return {
+        installed: false, state: 'failed',
+        reason: `Another installer may be running. Only after confirming none is active in any worktree, move the leftover lock ${lock} aside and run rsc repair.`,
+      };
     }
-    writeFileSync(hook, HOOK_BODY);
-    chmodSync(hook, 0o755);
-    return { installed: true, chained: existsSync(join(dir, 'post-merge.rsc-local')) };
+    try {
+      try { writeFileSync(fd, HOOK_BODY); } finally { closeSync(fd); }
+      chmodSync(lock, 0o755);
+      const current = lstatSync(hook, { throwIfNoEntry: false });
+      const foreign = current && !managedHook(hook);
+      let backup = lstatSync(local, { throwIfNoEntry: false });
+      if (backup && managedHook(local)) {
+        unlinkSync(local);
+        backup = null;
+      }
+      if (foreign && backup && !sameHookBackup(hook, current, local, backup)) {
+        throw new Error(`Cannot chain ${hook}: ${local} already holds another hook.`);
+      }
+      // Keep the original active right up to publication, even if the installer dies.
+      const createBackup = foreign && !backup;
+      if (createBackup) {
+        if (current.isSymbolicLink()) symlinkSync(readlinkSync(hook), local);
+        else copyFileSync(hook, local, constants.COPYFILE_EXCL);
+      }
+      try {
+        renameSync(lock, hook);
+      } catch (err) {
+        if (createBackup) unlinkSync(local);
+        throw err;
+      }
+    } catch (err) {
+      // On success the rename itself released the lock. Never unlink a later installer's file.
+      unlinkSync(lock);
+      throw err;
+    }
+    return { installed: true, chained: existsSync(local) };
   } catch (err) {
     return { installed: false, state: 'failed', reason: err.message };
   }
