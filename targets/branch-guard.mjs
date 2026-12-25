@@ -108,36 +108,43 @@ export function worktreePlaceDenial({ root, here, seg, at }) {
 export const unquoted = (command) => command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
 
 /** Where the git command actually runs: `git -C <dir>`, or a leading `cd <dir> &&`, else the cwd. */
-function shellDir(raw, base, { platform = process.platform, shell = 'Bash' } = {}) {
-  if (platform !== 'win32') return posix.isAbsolute(raw) ? raw : posix.resolve(base, raw);
+function shellDir(token, base, { platform = process.platform, shell = 'Bash' } = {}) {
+  // A real directory named "$A" tells us nothing about the value of a shell variable.
+  // Never expand user input. Single quotes already denote a literal in both shells.
+  if (!token || (!token.startsWith("'") && /\$[\p{L}\p{N}_{(@*#?!$-]|`/u.test(token))) return null;
+  const raw = token.replace(/^["']|["']$/g, '');
+  if (platform !== 'win32') return posix.isAbsolute(raw) ? raw : base && posix.resolve(base, raw);
   // MSYS drive mounts are translated by Git Bash when launching native tools.
   // Our Git subprocess receives its arguments directly, so supply the native path here.
   const native = shell === 'Bash'
     ? raw.replace(/^\/([a-z])(?:\/|$)/i, (_, drive) => `${drive.toUpperCase()}:/`)
     : raw;
+  if (!base) return /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(native) ? win32.resolve(native) : null;
   return win32.resolve(base, native);
 }
 
 export function effectiveDir(command, base, options) {
   const c = command.match(/\bgit\s+(?:-c\s+\S+\s+)*-C\s+("[^"]+"|'[^']+'|\S+)/);
   const d = command.match(/^\s*cd\s+("[^"]+"|'[^']+'|\S+)\s*&&/);
-  const unquote = (token) => token.replace(/^["']|["']$/g, '');
-  const dir = d ? shellDir(unquote(d[1]), base, options) : base;
-  return c ? shellDir(unquote(c[1]), dir, options) : dir;
+  const dir = d ? shellDir(d[1], base, options) : base;
+  return c ? shellDir(c[1], dir, options) : dir;
 }
 
-function directoryChange(segment) {
-  const m = segment.match(/^\s*(?:cd|set-location|push-location|pushd|sl)(?=\s|$)(.*)$/i);
+function directoryChange(segment, shell) {
+  const ps = shell === 'PowerShell';
+  const m = segment.match(ps
+    ? /^\s*(cd|set-location|push-location|pushd|sl|pop-location|popd)(?=\s|$)(.*)$/i
+    : /^\s*(cd|pushd|popd)(?=\s|$)(.*)$/);
   if (!m) return null;
-  let rest = m[1].trim();
-  for (;;) {
-    const named = rest.match(/^-(?:LiteralPath|Path)(?:\s*[:=]\s*|\s+)/i);
-    if (!named) break;
-    rest = rest.slice(named[0].length).trim();
-  }
-  if (rest.startsWith('-')) return null;
-  const path = rest.match(/^("[^"]+"|'[^']+'|\S+)\s*$/);
-  return path ? path[1].replace(/^["']|["']$/g, '') : null;
+  const name = m[1].toLowerCase();
+  // Bash commonly silences the stack listing. Only this literal suffix is understood.
+  const rest = (!ps && name !== 'cd' ? m[2].replace(/\s+>\s*\/dev\/null\s*$/, '') : m[2]).trim();
+  if (name.startsWith('pop')) return rest ? { unknown: true } : { pop: true };
+  const push = name.startsWith('push');
+  if (push && !rest) return ps ? { push, token: '.' } : { swap: true };
+  const arg = ps ? rest.replace(/^-(?:LiteralPath|Path)(?:\s*:\s*|\s+)/i, '') : rest.replace(/^--\s+/, '');
+  if (arg.startsWith('-') || !/^(?:"[^"]+"|'[^']+'|[^\s"'()]+)$/.test(arg)) return { unknown: true };
+  return { push, token: arg };
 }
 
 const gitAt = (dir) => (...args) => {
@@ -211,12 +218,24 @@ export async function evaluate({ root, command, cwd, sessionId, shell = 'Bash' }
   const policy = await import(self('./trunk-policy.mjs')).catch(() => null);
   const always = policy?.isolationMode?.(root) === 'always';
   let dir = cwd || root;
+  const locations = [];
   const branchAt = new Map(); // toplevel → branch the chain has moved it to
 
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
-    const cd = directoryChange(raw[i] || seg);
-    if (cd !== null) { dir = shellDir(cd, dir, { shell }); continue; }
+    const cd = directoryChange(raw[i] || seg, shell);
+    if (cd) {
+      if (cd.pop || cd.swap) {
+        const previous = locations.pop();
+        if (cd.swap && previous !== undefined) locations.push(dir);
+        dir = previous ?? null;
+      } else {
+        if (cd.unknown) locations.length = 0;
+        if (cd.push) locations.push(dir);
+        dir = shellDir(cd.token, dir, { shell });
+      }
+      continue;
+    }
     const commits = COMMITS_HERE.test(seg);
     const moves = MOVES_BRANCH.test(seg);
     const movesRef = MOVES_REF.test(seg);
@@ -224,6 +243,12 @@ export async function evaluate({ root, command, cwd, sessionId, shell = 'Bash' }
     const addsWorktree = ADDS_WORKTREE.test(seg);
     if (!commits && !moves && !movesRef && !pushes && !addsWorktree) continue;
     const at = effectiveDir(raw[i] || seg, dir, { shell });
+    if (!at) {
+      const trunkGuard = (pushes || commits || movesRef) && !existsSync(join(root, '.rsc', '.no-trunk-guard'));
+      const isolation = (always && commits) || ((moves || addsWorktree) && !existsSync(join(root, '.rsc', '.no-worktree-isolation')));
+      if (!trunkGuard && !isolation) continue;
+      return 'rsc could not identify the Git repository for this write. The guard cannot expand shell variables or infer an unknown location. Use a literal path with git -C.';
+    }
     const git = gitAt(at);
     const top = git('rev-parse', '--show-toplevel');
     if (!top) {

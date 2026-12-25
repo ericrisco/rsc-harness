@@ -45,6 +45,23 @@ test('native Windows Git can read a repository addressed through a Git Bash driv
   assert.match(reason, /closed for the agent/);
 });
 
+test('#409 PowerShell follows literal repository paths and restores the starting location', async () => {
+  const closed = mkdtempSync(join(tmpdir(), 'rsc closed '));
+  const other = mkdtempSync(join(tmpdir(), 'rsc óther '));
+  execFileSync('git', ['init', '-q', '-b', 'main', closed]);
+  execFileSync('git', ['-C', closed, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main']);
+  execFileSync('git', ['init', '-q', '-b', 'feat/other', other]);
+  mkdirSync(join(closed, '.rsc'));
+  writeFileSync(join(closed, '.rsc', '.no-trunk-open'), '');
+  const check = (root, change) => evaluate({ root, cwd: root, shell: 'PowerShell', command: `${change}; git commit -m x` });
+  for (const verb of ['Set-Location', 'sl', 'Set-Location -LiteralPath', 'Push-Location', 'pushd']) {
+    assert.equal(await check(closed, `${verb} "${other}"`), null, verb);
+    assert.match(await check(other, `${verb} "${closed}"`), /closed for the agent/, verb);
+  }
+  assert.match(await check(closed, `Push-Location -LiteralPath "${other}"; Pop-Location`), /closed for the agent/);
+  assert.equal(await check(other, `pushd "${closed}"; popd`), null);
+});
+
 test('a protected write requires a known repository and read-only work stays available', async () => {
   const root = mkdtempSync(join(tmpdir(), 'rsc-guard-'));
   const cwd = join(root, 'missing');
