@@ -164,6 +164,69 @@ test('tsd12b · PowerShell location changes are followed like cd', async () => {
   assert.match(await evaluate({ root: r, command: `Set-Location "${blocked}"; git commit -m x`, cwd: r, shell: 'PowerShell' }), /closed for the agent/);
 });
 
+test('#409 location changes must follow the shell and restore the actual checkout on pop', async () => {
+  const closed = repo(); write(closed, '.rsc/.no-trunk-open', '');
+  const open = repo(); git(open, 'switch', '-q', '-c', 'feat/other');
+  const check = (root, change, shell = 'PowerShell') => evaluate({ root, cwd: root, command: `${change}; git commit -m x`, shell });
+  for (const change of ['Set-Location', 'sl', 'Push-Location', 'pushd', 'Set-Location -LiteralPath']) {
+    assert.match(await check(open, `${change} "${closed}"`), /closed for the agent/, change);
+  }
+  for (const [push, pop, shell] of [['Push-Location -LiteralPath', 'Pop-Location', 'PowerShell'], ['pushd', 'popd', 'PowerShell'], ['pushd', 'popd', 'Bash']]) {
+    assert.match(await check(closed, `${push} "${open}"; ${pop}`, shell), /closed for the agent/, pop);
+    assert.equal(await check(open, `${push} "${closed}"; ${pop}`, shell), null, pop);
+  }
+  assert.match(await check(closed, `Push-Location "${open}"; pushd "${open}"; popd; Pop-Location`), /closed for the agent/);
+  assert.match(await check(open, 'Pop-Location'), /could not identify/);
+});
+
+test('#409 Bash pushd and popd can silence their directory listing', async () => {
+  const closed = repo(); write(closed, '.rsc/.no-trunk-open', '');
+  const open = repo();
+  const check = (root, other) => evaluate({ root, command: `pushd "${other}" >/dev/null; popd >/dev/null; git commit` });
+  assert.equal(await check(open, closed), null);
+  assert.match(await check(closed, open), /closed for the agent/);
+});
+
+test('#409 Bash pushd without arguments exchanges the two top locations', async () => {
+  const root = repo(); write(root, '.rsc/.no-trunk-open', '');
+  const feature = repo();
+  const check = (action) => evaluate({ root, command: `pushd "${feature}"; ${action}; git commit` });
+  assert.match(await check('pushd'), /closed for the agent/);
+  assert.equal(await check('pushd; popd'), null);
+  assert.match(await evaluate({ root, command: 'pushd; git commit' }), /could not identify/);
+});
+
+test('#409 PowerShell-only location commands do not change the Bash checkout', async () => {
+  const root = repo(); write(root, '.rsc/.no-trunk-open', '');
+  const other = repo();
+  for (const name of ['Set-Location', 'sl', 'Push-Location']) {
+    assert.match(await evaluate({ root, shell: 'Bash', command: `${name} "${other}"; git commit` }), /closed for the agent/);
+  }
+});
+
+test('#409 shell variables are never resolved as literal directory names or expanded', async () => {
+  const root = repo();
+  mkdirSync(join(root, '$A'));
+  for (const [shell, change] of [
+    ['Bash', 'A="/other"; git -C "$A" commit -m x'],
+    ['Bash', 'A="/other"; cd "$A" && git commit -m x'],
+    ['PowerShell', 'Set-Location -LiteralPath "$A"; git commit'],
+    ['PowerShell', 'Push-Location $A; git commit'],
+  ]) {
+    const reason = await evaluate({ root, shell, command: change });
+    assert.match(reason, /variable.*literal/i, change);
+  }
+  assert.equal(await evaluate({ root, command: 'git -C "$A" status' }), null);
+  assert.equal(await evaluate({ root, command: 'git commit -m "$A"' }), null);
+  assert.equal(await evaluate({ root, command: "git -C '$A' commit" }), null, 'single quotes are literal');
+  assert.match(await evaluate({ root, shell: 'PowerShell', command: 'Set-Location -Path (Get-Location); git commit' }), /could not identify/);
+  assert.equal(await evaluate({ root, command: `cd "$A"; git -C "${root}" commit` }), null, 'an absolute path identifies the destination');
+  write(root, '.rsc/.no-trunk-guard', '');
+  assert.equal(await evaluate({ root, command: 'git -C "$A" commit' }), null, 'the explicit opt-out still applies');
+  write(root, '.rsc.json', JSON.stringify({ isolation: 'always' }));
+  assert.match(await evaluate({ root, command: 'git -C "$A" commit' }), /could not identify/, 'isolation is independent');
+});
+
 test('tsd13 · only git commands that land work are seen; words inside other commands are not', () => {
   for (const c of ['git commit -m x', 'git -C x commit', 'git merge y', 'git cherry-pick abc']) assert.ok(COMMITS_HERE.test(c), c);
   for (const c of ['grep -rn "git commit" docs/', "echo 'git merge x'", 'git commit-tree abc', 'git log']) assert.ok(!COMMITS_HERE.test(unquoted(c)), c);
