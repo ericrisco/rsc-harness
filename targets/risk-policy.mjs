@@ -380,6 +380,17 @@ export function matchPolicyRules(rows, paths, details, texts, cfg) {
       details[p] || { added: (texts[p] || '').split('\n') },
     ]),
   );
+  // Only `contains` and `jsonKeys` rules read whole files, so send them only for the paths
+  // such a rule covers. That check also runs in the bounded process.
+  const covers = rows
+    .filter((r) => r.contains || r.jsonKeys)
+    .map(({ repos, productionOnly, path }) => ({ repos, productionOnly, path }));
+  const covered = covers.length
+    ? matchPolicyRules(covers, paths, details, texts, cfg)
+    : {};
+  for (const p of paths)
+    if (!covered[p]?.length && (files[p].before || files[p].after))
+      files[p] = { ...files[p], before: '', after: '' };
   const input = JSON.stringify({
     rows,
     files,

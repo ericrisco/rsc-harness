@@ -338,6 +338,33 @@ test('349 hostile adjacent quantifiers cannot hang the hook', () => {
   assert.equal(result.tier, 2);
   assert.match(result.configError, /bounded|time|Recover/);
 });
+test('349 whole files reach the rule matcher only for paths a contains or jsonKeys rule covers', () => {
+  const large = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `locales/${n}.json`);
+  const text = 'x'.repeat(1024 * 1024);
+  const details = Object.fromEntries(
+    large.map((p) => [p, { before: text, after: `${text}y`, added: ['y'] }]),
+  );
+  details['app.json'] = { before: '{"runtime":"1"}', after: '{"runtime":"2"}' };
+  const classify = (rule) =>
+    sello.classifyChange(
+      [...large, 'app.json'],
+      {},
+      { risk: { rules: [{ class: 'custom', tier: 2, ...rule }] } },
+      details,
+    );
+  const pathOnly = classify({ path: '^functions/' });
+  assert.equal(pathOnly.configError, null);
+  assert.deepEqual(pathOnly.rules, []);
+  const scoped = classify({ path: '^app\\.json$', jsonKeys: ['runtime'] });
+  assert.equal(scoped.configError, null);
+  assert.deepEqual(
+    scoped.rules.map((r) => r.path),
+    ['app.json'],
+  );
+  const everywhere = classify({ contains: 'y$' });
+  assert.equal(everywhere.tier, 2);
+  assert.match(everywhere.configError, /bounded 8 MiB input/);
+});
 test('349 develop is a safe conventional bootstrap without origin HEAD', () => {
   const d = repo('develop');
   write(
