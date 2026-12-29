@@ -10,8 +10,9 @@
 // excluded from the sello's candidate like every other journal the harness writes (targets/sello.mjs).
 
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { criterionRefs } from './review-findings.js';
 
 export const LEDGER_PATH = '.rsc/review-ledger.jsonl';
@@ -279,6 +280,58 @@ export const panel = ledgerMutation(function (root, task, lenses, { now = new Da
   const entry = { type: 'panel', task, round: n, finding_ids, lenses: list, sha, at: now };
   append(root, [entry]);
   return { ok: true, message: [`task "${task}": panel of ${list.length} recorded (${list.join(', ')})${sha ? ` on ${sha.slice(0, 7)}` : ''}; review round ${n} of ${MAX_ROUNDS}`, ...criterionSignals([...ledger, entry]).filter((s) => s.task === task).map((s) => s.message)].join('\n') };
+});
+
+// A rebase replaces the reviewed commit, even when the correction loop already used all three
+// rounds. Revalidation is a new, clean three-lens review of the new HEAD, not another fix round.
+export const revalidate = ledgerMutation(function (root, task, { candidate, reports, repo = root } = {}) {
+  if (!QUALIFIED_TASK.test(task) || !/^[0-9a-f]{40}$/.test(candidate || '')) {
+    return { ok: false, message: 'rsc: revalidate needs <slug>/<task> and --candidate <full current HEAD SHA>.' };
+  }
+  const ledger = readLedger(root);
+  const history = ledger.filter(e => e.task === task);
+  const last = history.filter(e => e.type === 'panel').at(-1);
+  if (reviewBudget(history, task).count !== MAX_ROUNDS || !last || !Array.isArray(last.finding_ids)
+    || last.finding_ids.length || !['correctness', 'security', 'tests'].every(l => last.lenses?.includes(l))
+    || history.some(e => e.type === 'recovery' || e.type === 'revalidation')) {
+    return { ok: false, message: 'rsc: revalidation requires three ordinary rounds ending in a clean three-lens panel, with no recovery or prior revalidation.' };
+  }
+  const outcomes = new Map(outcomeEntries(ledger).map(e => [e.id, e.outcome]));
+  if (history.some(e => e.type === 'finding' && !e.repeatOf && (!outcomes.has(e.id) || outcomes.get(e.id) === 'parked'))) {
+    return { ok: false, message: 'rsc: resolve open findings first; parked blockers use review ledger recover.' };
+  }
+  const reviewed = reviewedCommit(root, repo);
+  if (!reviewed.ok) return reviewed;
+  if (candidate !== reviewed.sha || candidate === last.sha || !/^[0-9a-f]{40}$/.test(last.sha || '')) {
+    return { ok: false, message: 'rsc: --candidate must be the full current HEAD and differ from the last reviewed commit.' };
+  }
+  const isAncestor = (a, b) => spawnSync('git', ['-C', repo, 'merge-base', '--is-ancestor', a, b], { windowsHide: true }).status === 0;
+  const common = spawnSync('git', ['-C', repo, 'merge-base', last.sha, candidate], { windowsHide: true, encoding: 'utf8' });
+  if (isAncestor(last.sha, candidate) || common.status !== 0) {
+    return { ok: false, message: 'rsc: revalidation is for replaced commits after a rebase; ordinary descendants use review ledger panel.' };
+  }
+  const paths = String(reports || '').split(',').map(s => s.trim()).filter(Boolean);
+  if (paths.length !== 3 || new Set(paths.map(p => resolve(root, p))).size !== 3) {
+    return { ok: false, message: 'rsc: provide three distinct JSON review files with --review-files correctness.json,security.json,tests.json.' };
+  }
+  const evidence = [];
+  try {
+    for (const path of paths) {
+      const bytes = readFileSync(resolve(root, path));
+      const report = JSON.parse(bytes.toString('utf8'));
+      if (!['correctness', 'security', 'tests'].includes(report?.lens) || report.sha !== candidate
+        || !text(report.reviewer) || !Array.isArray(report.findings) || report.findings.length) throw new Error('invalid report');
+      evidence.push({ lens: report.lens, reviewer: report.reviewer.trim(), path, sha256: createHash('sha256').update(bytes).digest('hex') });
+    }
+  } catch {
+    return { ok: false, message: 'rsc: each review file must exist and name its lens, distinct reviewer, current SHA and empty findings array.' };
+  }
+  if (new Set(evidence.map(e => e.lens)).size !== 3 || new Set(evidence.map(e => e.reviewer.toLowerCase())).size !== 3) {
+    return { ok: false, message: 'rsc: revalidation requires correctness, security and tests from three distinct reviewers.' };
+  }
+  append(root, [{ type: 'revalidation', task, sha: candidate, previous_sha: last.sha,
+    lenses: evidence.map(e => e.lens), reports: evidence, at: new Date().toISOString() }]);
+  return { ok: true, message: `Revalidation recorded for ${task} on ${candidate}; the three ordinary correction rounds remain unchanged.` };
 });
 
 // Approval and validation are separate attestations. Neither consumes an ordinary round.

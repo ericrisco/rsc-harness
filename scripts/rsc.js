@@ -1514,6 +1514,7 @@ async function main() {
         '     npx @ericrisco/rsc review ledger record <findings.json> [--task <id>] | outcome <id> <fixed|false|intentional|irrelevant|parked> | round <slug>/<task> | panel <slug>/<task> --lenses a,b,c [--repo <reviewed checkout>] | stats [--json]',
         '     npx @ericrisco/rsc review ledger recover <slug>/<task> --finding <id> --approved-by <owner> --reason <why> --scope <focused correction> --confirmation <blocker proof> [--repo <reviewed checkout>]',
         '     npx @ericrisco/rsc review ledger recovery-result <slug>/<task> --candidate <full commit SHA> --independent-reviewer <reviewer(s)> --lenses a,b,c --evidence <regression proof> --result passed|blocked [--repo <reviewed checkout>]',
+        '     npx @ericrisco/rsc review ledger revalidate <slug>/<task> --candidate <full current HEAD SHA> --review-files correctness.json,security.json,tests.json [--repo <reviewed checkout>]',
         '  Findings may include criterion and lens; with a qualified --task, recurring criterion objections are reported without dismissing them. round and panel share a three-round budget.',
         '     npx @ericrisco/rsc review escapes [--since <ref>] [--json]',
       ].join('\n');
@@ -1568,6 +1569,16 @@ async function main() {
           const { resolve } = await import('node:path');
           if (flag('repo') === true) return fail('rsc: --repo needs the path of the reviewed checkout, e.g. --repo .worktrees/<branch>');
           const r = L.panel(root, a, str('lenses'), str('repo') ? { repo: resolve(process.cwd(), str('repo')) } : {});
+          if (!r.ok) return fail(r.message);
+          say(r.message);
+          return;
+        }
+        if (sub === 'revalidate') {
+          if (!a || a.startsWith('--')) return fail(USE);
+          const { resolve } = await import('node:path');
+          if (flag('repo') === true) return fail('rsc: --repo needs the path of the reviewed checkout.');
+          const r = L.revalidate(root, a, { candidate: str('candidate'), reports: str('review-files'),
+            repo: str('repo') ? resolve(process.cwd(), str('repo')) : root });
           if (!r.ok) return fail(r.message);
           say(r.message);
           return;

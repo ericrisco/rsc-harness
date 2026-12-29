@@ -315,7 +315,7 @@ function panelSize(root, slugs, stillValid = () => true) {
     const authorized = recoveries.has(e.task);
     const accepted = authorized
       ? e.type === 'recovery-result' && e.finding === recoveries.get(e.task) && e.result === 'passed' && e.state === 'resolved'
-      : e.type === 'panel';
+      : e.type === 'panel' || e.type === 'revalidation';
     if (!accepted || !Array.isArray(e.lenses) || !stillValid(e.sha)) continue;
     const size = new Set(e.lenses.map(l => String(l).toLowerCase())).size;
     sizes.set(e.task, Math.max(sizes.get(e.task) || 0, size));
@@ -459,6 +459,7 @@ export function branchCheck(
       'the commit it was recorded on: code committed after it needs the panel again (the record is self-attested, like the sello). ' +
       `Recover: run the ${required} fresh-context refuters (correctness, security, tests) on the branch, then record it — ` +
       `\`npx @ericrisco/rsc review ledger panel ${slugs[0]}/closing --lenses correctness,security,tests${repoFlag}\` (run from ${evidence === repo ? 'the repository' : 'the workspace root'}) — and push again. ` +
+      'After a rebase replaces a clean round-three commit, run a fresh independent three-lens review of the new HEAD and record it with review ledger revalidate <slug>/closing --candidate <full HEAD SHA> --review-files <three JSON files>. ' +
       'For a confirmed blocker parked after round three, the owner can authorize one review on the original task with review ledger recover and recovery-result. ' +
       'To turn this gate off for the project: create `.rsc/.no-asdd-gate`.'
     );
