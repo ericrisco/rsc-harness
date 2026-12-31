@@ -277,6 +277,9 @@ Park a confirmed round-three blocker in the decision queue. The owner may author
 correction and independent regression review on that task. Follow the [recovery procedure](references/exceptional-recovery.md)
 to record the decision and verdict. A failed review or remaining blocker keeps the task parked.
 
+A rebase replaces the commit a clean round-three panel reviewed. Record three new independent reviews
+of the new HEAD with the [revalidation procedure](references/rebase-revalidation.md); it adds no round.
+
 The ledger is **local**: it lives in `.rsc/` and is never committed, so it does not travel between
 machines or clones. What lasts is what you write from it — review-evals cases and rules (below).
 
