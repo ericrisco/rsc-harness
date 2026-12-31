@@ -290,15 +290,23 @@ export const revalidate = ledgerMutation(function (root, task, { candidate, repo
   }
   const ledger = readLedger(root);
   const history = ledger.filter(e => e.task === task);
-  const last = history.filter(e => e.type === 'panel').at(-1);
-  if (reviewBudget(history, task).count !== MAX_ROUNDS || !last || !Array.isArray(last.finding_ids)
-    || last.finding_ids.length || !['correctness', 'security', 'tests'].every(l => last.lenses?.includes(l))
-    || history.some(e => e.type === 'recovery' || e.type === 'revalidation')) {
-    return { ok: false, message: 'rsc: revalidation requires three ordinary rounds ending in a clean three-lens panel, with no recovery or prior revalidation.' };
+  const lastPanel = history.filter(e => e.type === 'panel').at(-1);
+  if (reviewBudget(history, task).count !== MAX_ROUNDS || !lastPanel || !Array.isArray(lastPanel.finding_ids)
+    || lastPanel.finding_ids.length || !['correctness', 'security', 'tests'].every(l => lastPanel.lenses?.includes(l))
+    || history.some(e => e.type === 'recovery')) {
+    return { ok: false, message: 'rsc: revalidation requires three ordinary rounds ending in a clean three-lens panel, with no recovery.' };
   }
+  // Main can move again before the merge, so a later rebase starts from the last revalidation.
+  const last = history.filter(e => e.type === 'panel' || e.type === 'revalidation').at(-1);
   const outcomes = new Map(outcomeEntries(ledger).map(e => [e.id, e.outcome]));
   if (history.some(e => e.type === 'finding' && !e.repeatOf && (!outcomes.has(e.id) || outcomes.get(e.id) === 'parked'))) {
     return { ok: false, message: 'rsc: resolve open findings first; parked blockers use review ledger recover.' };
+  }
+  // A finding fixed in the last round, or after it, changed code: that is a fourth correction, not a rebase.
+  const late = history.slice(history.indexOf(lastPanel) + 1);
+  if (history.some(e => e.type === 'finding' && !e.repeatOf && outcomes.get(e.id) === 'fixed'
+    && (e.round === MAX_ROUNDS || late.includes(e)))) {
+    return { ok: false, message: 'rsc: a finding of the last round was fixed, so that panel was not clean. Revalidation does not add a correction round: rethink the approach, or park the task in the decision queue.' };
   }
   const reviewed = reviewedCommit(root, repo);
   if (!reviewed.ok) return reviewed;

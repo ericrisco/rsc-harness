@@ -99,3 +99,33 @@ test('a revalidation expires after later code and cannot be replayed as an ordin
   git(f.root, 'commit', '-qam', 'change login');
   assert.match(f.check() || '', /no review panel/);
 });
+
+test('main can move again: every rebase needs its own fresh reviews', () => {
+  const f = fixture();
+  assert.equal(f.revalidate(f.head, f.reports()).status, 0);
+  git(f.root, 'switch', '-q', 'main');
+  write(f.root, 'base.txt', 'newer base');
+  git(f.root, 'commit', '-qam', 'newer base');
+  git(f.root, 'switch', '-q', 'feat/login');
+  git(f.root, 'rebase', '-q', 'main');
+  const head = git(f.root, 'rev-parse', 'HEAD');
+  assert.match(f.check() || '', /no review panel/);
+  assert.equal(f.revalidate(head, f.reports(f.head)).status, 1, 'the reports of the first rebase do not cover the second');
+  const result = f.revalidate(head, f.reports(head));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(f.check(), null);
+});
+
+test('a finding fixed in the third round is a fourth correction, not a rebase', () => {
+  const f = fixture();
+  write(f.root, 'finding.json', JSON.stringify([{ file: 'auth/login.js', line: 1, severity: 'blocker', claim: 'login accepts everyone' }]));
+  assert.equal(run(f.root, 'record', 'finding.json', '--task', f.task).status, 0);
+  assert.equal(run(f.root, 'outcome', 'L1', 'fixed').status, 0);
+  write(f.root, 'auth/login.js', 'export const login = "fixed";');
+  git(f.root, 'commit', '-q', '--amend', '-am', 'login');
+  const head = git(f.root, 'rev-parse', 'HEAD');
+  const result = f.revalidate(head, f.reports(head));
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /last round was fixed/);
+  assert.match(f.check() || '', /no review panel/);
+});
