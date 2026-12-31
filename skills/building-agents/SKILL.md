@@ -56,7 +56,7 @@ class Usage(BaseModel):
 
 
 class CompletionRequest(BaseModel):
-    model: str  # resolved from config, e.g. "claude-sonnet-5-5" — never literal in logic
+    model: str  # resolved from config, e.g. "claude-sonnet-5-6" — never literal in logic
     messages: list[Message]
     tools: list[ToolSpec] = Field(default_factory=list)
     response_schema: dict | None = None  # JSON Schema -> structured output
@@ -119,9 +119,12 @@ class AnthropicAdapter:
             kwargs["system"] = system
         if req.tools:
             kwargs["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.parameters} for t in req.tools]
-        if req.response_schema:  # structured output: the first text block is valid JSON
+        if req.response_schema:  # structured output: check stop_reason before reading the JSON
             kwargs["output_config"] = {"format": {"type": "json_schema", "schema": req.response_schema}}
         r = await self.client.messages.create(**kwargs)
+        # A 200 can carry no usable answer: refused, cut short or, on Opus 5.6 and Sonnet 5.6, off schema.
+        if r.stop_reason not in ("end_turn", "tool_use", "stop_sequence"):
+            raise RuntimeError(f"no usable answer: {r.stop_reason}")
         text = "".join(b.text for b in r.content if b.type == "text")
         calls = [{"id": b.id, "name": b.name, "arguments": b.input} for b in r.content if b.type == "tool_use"]
         return CompletionResponse(text=text, tool_calls=calls, raw=r.model_dump(),
@@ -142,7 +145,7 @@ def get_provider(spec: str | None = None) -> LLMProvider:
 
 ## Good vs Bad
 
-Call-sites use the adapter and never name a model: `provider = get_provider(settings.llm)` (e.g. `"anthropic:claude-sonnet-5-5"`), then `await provider.complete(req)`. The two failures that survive that discipline:
+Call-sites use the adapter and never name a model: `provider = get_provider(settings.llm)` (e.g. `"anthropic:claude-sonnet-5-6"`), then `await provider.complete(req)`. The two failures that survive that discipline:
 
 ```python
 # BAD — parse-and-pray; wrong shape fails silently at 3am.

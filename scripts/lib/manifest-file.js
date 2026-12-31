@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isBrainSlug, normalizeUrl } from '../../targets/brain-client.mjs';
 
 // `.rsc.json` — the team's decision about this project's harness, committed.
 //
@@ -15,7 +16,7 @@ import { join } from 'node:path';
 export const MANIFEST = '.rsc.json';
 export const manifestPath = (cwd = process.cwd()) => join(cwd, MANIFEST);
 
-const KEYS = ['version', 'targets', 'skills', 'agents', 'ownSkills', 'catalogVersion', 'tier', 'optOuts', 'memory', 'gitPermissions', 'agentModels', 'worktreeManager', 'isolation', 'onboarding'];
+const KEYS = ['version', 'targets', 'skills', 'agents', 'ownSkills', 'catalogVersion', 'tier', 'optOuts', 'memory', 'gitPermissions', 'agentModels', 'worktreeManager', 'isolation', 'knowledge', 'onboarding'];
 
 export function readManifest(cwd = process.cwd()) {
   const file = manifestPath(cwd);
@@ -45,8 +46,15 @@ export function readManifest(cwd = process.cwd()) {
     agentModels: agentModelsFrom(raw.agentModels),
     worktreeManager: raw.worktreeManager === 'orca' ? 'orca' : undefined,
     isolation: raw.isolation === 'always' ? 'always' : undefined,
+    // Where the wiki lives when it is not in the repository. An address and a name; never a credential.
+    knowledge: knowledgeFrom(raw.knowledge),
     onboarding: raw.onboarding ?? undefined,
   };
+}
+
+export function knowledgeFrom(value) {
+  if (value?.store !== 'brain' || !isBrainSlug(value.brain)) return undefined;
+  try { return { store: 'brain', url: normalizeUrl(value.url), brain: value.brain, ...(value.keepGit === true ? { keepGit: true } : {}) }; } catch { return undefined; }
 }
 
 function agentModelsFrom(value) {

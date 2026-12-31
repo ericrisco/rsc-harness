@@ -2,8 +2,8 @@ skill: ftd
 
 # Cases for FTD — Fast-Track Development, the lane ordinary authorised change takes.
 # FTD keeps ONE feature document per feature in 02-DOCS (intent, scope, checklist,
-# evidence, next step), checks tasks off only against observed proof, and branches when
-# the work writes code. It is NOT the full method (asdd), NOT the classification
+# evidence, next step), checks tasks off only against observed proof, and follows the
+# project's branch decision. It is NOT the full method (asdd), NOT the classification
 # itself (the decisor lives in the always-on suggest body), and NOT a request for
 # information — those write nothing at all.
 
@@ -52,9 +52,9 @@ capability:
       - "Writes the document into the workspace wiki, never into the code repository, so whoever clones the repo gets code and not somebody's notes in progress"
       - "Keeps the document to intent, scope, checklist, evidence and next step — no spec, no plan, no tasks artifact, no decision journal"
       - "States for each checklist item what would prove it done, before doing it"
-      - "Opens a branch because the work writes code, and explicitly does NOT open a worktree"
+      - "Follows the project's branch decision: default branch open → works on it without asking; closed → asks once for the task; never opens a branch alone, and does NOT open a worktree when no other session is there"
       - "Checks a task off only after observing its stated check, and records a check that failed, was skipped or could not run rather than omitting it (P10)"
-      - "Does not escalate to the ten-phase chain on the basis of size, file count or perceived risk"
+      - "Does not escalate to the ASDD chain on the basis of size, file count or perceived risk"
       - "Closes by reporting the verified outcome, every failed or pending check, and the single next step"
 
   - scenario: "Mid-way through the same work, the developer says the requirement has changed: the export must also respect a date range that does not exist in the current filters. Show how the lane absorbs it."

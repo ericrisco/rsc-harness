@@ -31,8 +31,9 @@ before(() => {
 });
 
 function doctor() {
+  // The text report is for people; the report object comes with --json (F16, E2E 2026-12-19).
   const r = run(cwd, ['doctor']);
-  const json = JSON.parse(r.stdout.slice(r.stdout.indexOf('\n{') + 1));
+  const json = JSON.parse(run(cwd, ['doctor', '--json']).stdout);
   return { text: r.stdout, json };
 }
 

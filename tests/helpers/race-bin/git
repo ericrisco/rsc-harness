@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test helper: writes a file the moment a sync asks git to merge, as an agent writing during a sync would.
+if [ "$1" = "merge-file" ] && [ -n "$RACE_FILE" ] && [ ! -e "$RACE_FILE.done" ]; then
+  : > "$RACE_FILE.done"
+  printf '%s' "$RACE_TEXT" > "$RACE_FILE"
+fi
+exec /usr/bin/git "$@"

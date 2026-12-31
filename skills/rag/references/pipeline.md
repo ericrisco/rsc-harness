@@ -139,7 +139,7 @@ def answer(query):
 
     context = "\n".join(f"[{c['chunk_id']}] {c['text']}" for c in top)
     resp = llm.messages.create(
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         max_tokens=4096,                                # thinking is on by default and shares this budget
         system=GROUNDING_PROMPT,                        # section 4, refusal clause included
         messages=[{"role": "user",

@@ -41,7 +41,7 @@ A review's value is its signal-to-noise. Every finding you report costs the auth
 - **Common false positives to skip:** patterns guarded two functions up; "unsafe" calls on values that are provably constant/internal; missing checks the framework already enforces; style the linter owns; defects behind a flag that's off everywhere (note as `nit`, not blocker); test-only or generated code held to prod standards.
 - **No severity inflation.** A `should-fix` dressed as a `blocker` burns the same trust as a missed bug. Rank by actual blast radius and reachability — if everything is a blocker, nothing is.
 
-This skill is the discipline; the **`rsc-review` bundle is it executed** — `/code-review [pr]` fans a diff out to the per-language reviewer fleet and aggregates one ranked verdict, and when the user wants a security audit, `/security-audit` runs it over the code and the platforms the project uses. Both enforce the same evidence bar and confidence filtering described here.
+For a diff with no spec behind it, use `../code-review/SKILL.md`. For stack-specific failure modes, dispatch the installed reviewer of that stack (`react-reviewer`, `go-reviewer`…; `npx @ericrisco/rsc capabilities` lists them). For a security audit of the code and its platforms, use `../security-audit/SKILL.md`. The evidence bar and the confidence filtering above apply to all of them.
 
 ---
 

@@ -127,7 +127,7 @@ Based on their actual usage patterns, produce a 4–6 row personalised cheat she
 | Multi-file refactor | heavy | medium | Justified — needs context |
 | Architecture / system design | heavy | high | Worth the premium |
 
-Anchor cost comparisons to the tier ladder: light ≈ 1×, balanced ≈ 20×, heavy ≈ 40× (Claude 5.5 list input prices).
+Anchor cost comparisons to the tier ladder: light ≈ 1×, balanced ≈ 20×, heavy ≈ 40× (current Claude list input prices).
 
 #### 4d. What You Got Right (Compute)
 

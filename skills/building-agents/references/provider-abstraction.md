@@ -59,7 +59,7 @@ class CompletionRequest(BaseModel):
 class CompletionResponse(BaseModel):
     text: str = ""
     tool_calls: list[ToolCall] = Field(default_factory=list)
-    finish_reason: Literal["stop", "tool_calls", "length", "content_filter"] = "stop"
+    finish_reason: Literal["stop", "tool_calls", "length", "content_filter", "schema_failed"] = "stop"
     usage: Usage = Field(default_factory=Usage)
     raw: dict | None = None
 
@@ -154,14 +154,18 @@ class AnthropicAdapter:
         if req.tools:
             kwargs["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.parameters}
                                for t in req.tools]
-        if req.response_schema:  # structured output: the first text block is valid JSON
+        if req.response_schema:  # structured output: check stop_reason before reading the JSON
             kwargs["output_config"] = {"format": {"type": "json_schema", "schema": req.response_schema}}
         r = await self.client.messages.create(**kwargs)
         text = "".join(b.text for b in r.content if b.type == "text")
         calls = [ToolCall(id=b.id, name=b.name, arguments=b.input) for b in r.content if b.type == "tool_use"]
+        # Only "tool_use" means the calls are complete; the others can cut text or calls short.
+        finish = {"tool_use": "tool_calls", "max_tokens": "length",
+                  "model_context_window_exceeded": "length", "refusal": "content_filter",
+                  "schema_enforcement_failed": "schema_failed"}.get(r.stop_reason, "stop")
         return CompletionResponse(
-            text=text, tool_calls=calls,
-            finish_reason="tool_calls" if calls else "stop",
+            text=text, tool_calls=calls if finish == "tool_calls" else [],
+            finish_reason=finish,
             usage=Usage(input_tokens=r.usage.input_tokens, output_tokens=r.usage.output_tokens,
                         cached_input_tokens=getattr(r.usage, "cache_read_input_tokens", 0)),
             raw=r.model_dump(),
@@ -306,6 +310,8 @@ async def complete_structured(provider: LLMProvider, req: CompletionRequest,
             req.messages.append(Message(role="user",
                 content=f"Your previous output failed validation: {last_err}. Re-emit valid JSON only."))
         resp = await provider.complete(req)
+        if resp.finish_reason == "content_filter":  # a refusal: asking again for valid JSON does not help
+            raise RuntimeError("the model declined this request")
         try:
             return schema.model_validate_json(resp.text)
         except ValidationError as e:
@@ -442,9 +448,9 @@ from functools import lru_cache
 
 # Roles, not raw ids. App code says route("cheap"); ids live here and rot here only.
 MODEL_REGISTRY: dict[str, str] = {
-    "default": "anthropic:claude-sonnet-5-5",
+    "default": "anthropic:claude-sonnet-5-6",
     "cheap":   "anthropic:claude-haiku-5-5",
-    "smart":   "anthropic:claude-opus-5-5",   # ids rot — re-verify against the provider's model list
+    "smart":   "anthropic:claude-opus-5-6",   # ids rot — re-verify against the provider's model list
 }
 
 
@@ -474,7 +480,7 @@ from litellm import Router
 router = Router(
     model_list=[
         {"model_name": "default",
-         "litellm_params": {"model": "anthropic/claude-sonnet-5-5"}},
+         "litellm_params": {"model": "anthropic/claude-sonnet-5-6"}},
         {"model_name": "default",  # same alias = automatic fallback target
          "litellm_params": {"model": "openai/gpt-5.4"}},
     ],

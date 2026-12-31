@@ -79,3 +79,9 @@ test('5 · no surface carries a skill count the catalog would contradict', () =>
   }
   assert.deepEqual(wrong, [], wrong.join(' · '));
 });
+
+test('size alone never sells the chain: decisions that affect each other do (5.1.0)', () => {
+  for (const { p, text } of ALL) {
+    assert.doesNotMatch(text, /big or complex|large or complex|grande o complejo/i, p);
+  }
+});

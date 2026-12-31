@@ -32,7 +32,39 @@ npx @ericrisco/rsc@latest onboard
 
 </div>
 
+> The npm package is `@ericrisco/rsc`, the command it installs is `rsc`, and this repository is
+> `rsc-harness`. The unscoped `rsc` package on npm belongs to someone else; install the scoped one.
+
 ---
+
+## The rsc family
+
+| Tool | What it is | Where |
+| --- | --- | --- |
+| **rsc** (this repo) | Skills and working methods for your assistants, plus each project's knowledge in `02-DOCS/`, versioned with the code by default. | `npx @ericrisco/rsc onboard` |
+| **rsc-brain** | A self-hosted knowledge server your agents reach over MCP: shared knowledge for one person or a team, across repositories. | [github.com/ericrisco/rsc-brain](https://github.com/ericrisco/rsc-brain) |
+| **rsc-factory** | Not public yet: private beta. | — |
+
+### rsc and Brain together
+
+By default, Git is the source of truth for the project wiki in `02-DOCS/wiki/`. You can
+[connect the wiki](#where-it-lives-in-the-project-or-in-your-rsc-brain) to **one named brain**.
+Harness then syncs eligible Markdown in both directions. Projects connected to the same brain
+share its wiki, so only connect them if their readers should see the same documents. The
+[local session journal](#memory-between-sessions) stays on your machine.
+
+**To share just one lesson**, keep the project wikis separate. Suppose one team fixed a slow
+PostgreSQL query. In a shared brain, use **New page** to describe how to compare query plans
+with a sample query. Leave customer data, logs and the incident report in the private project.
+After publication, a second team with access can read the page without connecting either
+project's wiki to that brain.
+
+Harness does not sync one brain with another.
+[Federated memory (#406)](https://github.com/ericrisco/rsc-harness/issues/406) is an open
+proposal for sharing selected knowledge while projects keep separate memories. It also discusses
+promoting lessons from a task to the project, technology or organization level, and using separate
+or multiple Git repositories for memory. Harness does not automate that promotion or combine
+multiple memory repositories today.
 
 ## Your project has a way of working. Give it to your agent.
 
@@ -69,7 +101,7 @@ The decisions your agent needs should have a place to live outside the chat.
 
 | Part of the harness | What you get |
 | --- | --- |
-| **Knowledge** | A local `02-DOCS/` wiki for project context, decisions and evidence. |
+| **Knowledge** | A `02-DOCS/` wiki for project context, decisions and evidence: in the repository, or in your own RSC Brain server. |
 | **Tools** | A `01-TOOLS/` convention for documenting real connections and their checks. |
 | **Skills** | A selection from 273 available skills, loaded progressively when relevant. |
 | **Controls** | Working rules and provider-specific hooks, with explicit support limits. |
@@ -176,6 +208,32 @@ and the agent's worklog stay underneath, never deleted. You can open `02-DOCS/` 
 and every `02-DOCS/wiki/` is a valid [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf)
 bundle: markdown with YAML frontmatter, standard links, and the reserved `index.md` and `log.md`.
 
+#### Where it lives: in the project, or in your RSC Brain
+
+The install asks once. By default the wiki is files in the repository, as always. If you run an
+[RSC Brain](https://github.com/ericrisco/rsc-brain) server (0.8.0 or later), the wiki can live there instead:
+
+```bash
+rsc brain connect https://brain.example.com --brain my-project   # new or already installed project
+rsc brain status                                                 # what is in sync, pending or in conflict
+rsc brain search "how do we deploy"                              # words and links, and meaning if the server has it on
+rsc brain disconnect                                             # back to files in git, same bytes
+```
+
+- **Nothing changes for the agent.** Skills still read and write `02-DOCS/wiki/*.md`. Those files become a
+  working copy: changes come down before each message and go up when a turn ends.
+- **`connect` checks before it lets go.** Each eligible document goes up, is read back and compared byte for byte.
+  Only then does git stop tracking it (`--keep-git` keeps both). A document the server cannot hold stays in git.
+- **Nobody's change is lost.** Edits from two people are merged. When they clash, your file stays as it is,
+  theirs is put beside it, and you are told. Offline, work goes on and is sent later.
+- **Deleting a file here does not delete it there.** It comes back. To retire it: `rsc brain rm <file>`.
+- **A server that suddenly lacks many documents takes nothing out of here.** The sync stops and says so. If they were removed on purpose: `rsc brain sync --accept-removals`; if the server lost them: `rsc brain connect --move` sends them again.
+- **Keys stay in your own configuration folder**, never in the project. Cloning a project connects nobody:
+  each person runs `rsc brain connect` once. The project names a server, and a key only goes to the server it was made for.
+- Only eligible Markdown in `02-DOCS/wiki/` moves. Brain sync excludes the personal profile, the
+  installation plan and agent instruction files. `01-TOOLS/`, `raw/` and `attachments/` stay where they were.
+- Everyone on the project needs rsc 5 or later: an older one does not know about the server.
+
 `01-TOOLS/` holds one folder per tool: `.env.example`, `CREDENTIALS.md`, a README and a
 `test_connection` that proves it works. When you name a tool ("connect my Holded", "can the agent
 read our Sage?"), the `connect-tool` skill researches the vendor's current docs, picks the least
@@ -187,13 +245,13 @@ For a read-only connection, the test also proves that writing fails.
 Every turn takes exactly one lane, and the agent names it in one line, in your language.
 
 1. **Answer.** The request asks for information: explain, compare, investigate, audit, review,
-   propose. It is **read-only**: nothing is written and no artifact is created. When intent is
-   unclear it asks one question and stays here.
+   propose. It is **read-only**: nothing is written, except the report of a skill whose job is
+   that report (a security audit). When intent is unclear it asks one question and stays here.
 2. **FTD, Fast-Track Development.** The request authorises a change. This is the default for ordinary
    work. One feature document holds intent, scope, a checklist, the evidence and the next step. Tasks
    are checked off against observed proof, never against intention.
-3. **ASDD, Agent Spec-Driven Development.** For the big or complex: several decisions that affect
-   each other, and work an agent may run for hours. **The agent enters it on its own**, and you still
+3. **ASDD, Agent Spec-Driven Development.** For several decisions that affect each other, or
+   doubts that change the result, in work an agent may run for hours. Size alone never selects it. **The agent enters it on its own**, and you still
    decide *what* gets built: the spec answers four questions (what the user can do, what result they
    get, what it must respect, how it proves it) and you approve the spec. Then every task is reviewed inside
    the build, scaled by `rsc risk`; what the agent must not decide alone waits in a decision queue
@@ -220,7 +278,7 @@ guaranteed business outcome.
 
 ### Hooks and guards
 
-In Claude Code, hooks enforce what instructions only ask for: the lane decisor on every turn, a
+In Claude Code, hooks enforce what instructions only ask for: the branch rule on every turn, a
 refusal before a commit on a closed `main`, a confirmation before destructive commands, and a nudge
 to write the feature document before the first code edit. Every refusal says how to carry on. The
 rules only see what the **agent** runs; a person committing in their own terminal is never touched.
@@ -236,9 +294,9 @@ project. rsc handles four things by default:
 
 | | What happens | Turn it off |
 | --- | --- | --- |
-| **You choose how the project works** | The install asks once: straight on `main`, or branches and pull requests? With branches, a commit on `main` is refused and the agent asks before each change: this branch, a new one, or unlock `main`? It never opens a branch on its own. | «unlock main», or `rsc main unlock` |
+| **You choose how the project works** | The install asks once: straight on `main`, or branches and pull requests? With branches, a commit on `main` is refused and the agent asks once per task: this branch, a new one, or unlock `main`? It never opens a branch on its own. | «unlock main», or `rsc main unlock` |
 | **One workspace per agent** | If another session works in the same folder, new work goes to `.worktrees/<branch>/` at the root you work in (never inside a project folder) and is never committed. A `post-merge` hook retires it once the branch lands. | `rsc isolation off` |
-| **The agent picks the method** | FTD for simple changes, ASDD for complex ones. The agent decides and says why. | Ask for the other lane |
+| **The agent picks the method** | FTD for ordinary changes, ASDD when decisions depend on each other. The agent decides and says why. | Ask for the other lane |
 | **Knowledge reaches everyone** | `01-TOOLS/`, `02-DOCS/wiki/` and `02-DOCS/attachments/` travel through one exchange branch, `rsc/knowledge`, and reach `main` inside your normal pull requests. | `rsc knowledge-sync off` |
 
 **Emoji.** The install asks once whether rsc may use emoji (`--emoji <on|off>`, default on). With it off, rsc writes `.rsc/.no-emoji` and uses none: not in replies, not in commits, not in its own output. Change it later with `rsc emoji <on|off>`; `rsc doctor` reports it.
@@ -360,6 +418,31 @@ fresh `finding-verifier` agent whose starting position is that the finding is fa
 merge only if the verifier reproduces or traces it. You get "11 reported → 4 unique → 2 confirmed",
 with the refuted ones listed and their reason.
 
+### Fast feedback for a visual fix
+
+Suppose a page title clips on narrow screens. In ASDD, `testing.commands.apply` tells the agent
+which affected tests to run while fixing it. `testing.commands.verify` lists the project checks
+to run before merging. In `02-DOCS/wiki/sdd/config.yaml`, adapt this example to scripts your
+project already defines. Keep any existing required checks.
+
+```yaml
+testing:
+  commands:
+    apply:
+      - "npm run test:title"
+    verify:
+      - "npm run verify"
+```
+
+Here `test:title` reproduces the clipping, then checks the fixed page at mobile and desktop widths
+with a long title and enlarged text. During the final check, `verify` runs the full suite, lint,
+type checks, build and dependency audit. Start independent CI jobs in parallel to shorten the wait.
+
+Before deploying, confirm the page looks right and all required checks passed. Only defer optional
+checks, such as a wider device matrix, to a nightly job your team has set up. If the fix touches
+shared styles or components, or you cannot bound its impact, run the full suite early and include
+all affected pages. These lists guide the agent. They do not schedule jobs or change CI rules.
+
 ### It talks so you understand
 
 - **Short sentences, one idea each,** in the style of ASD-STE100 (the controlled writing of aircraft
@@ -369,8 +452,8 @@ with the refuted ones listed and their reason.
 - **A ladder when you do not follow:** text, then a diagram, then an HTML page, and a video only if
   you ask.
 
-Every turn closes with a short compass: where you are, and the next step as a question. Text you send
-to other people (emails, posts, READMEs) goes through `unslop`, so it sounds like a person.
+Every turn closes with a short compass: where you are and what comes next, with a question only when
+there is something to decide. Text you send to other people (emails, posts, READMEs) goes through `unslop`, so it sounds like a person.
 
 ---
 
@@ -454,11 +537,13 @@ rsc reassess                         # check deferred components against new evi
 rsc add fastapi postgresdb           # install skills by name
 rsc consult "I want to launch a SaaS"  # recommend only
 rsc sync                             # refresh managed skills and hooks
+rsc commit-harness                   # commit exactly the files rsc installed, nothing of yours
 
 # Team
 rsc main status | unlock | lock      # whether the agent may work on main
 rsc isolation status | off           # worktrees for parallel sessions
 rsc knowledge-sync status | off      # the shared knowledge exchange
+rsc brain connect | status | disconnect  # the wiki in your RSC Brain server
 rsc git-permissions status | on | off
 
 # Agents and review
@@ -491,6 +576,18 @@ Pending: 02-DOCS/wiki/sdd/constitution.md (draft)
 **Harness health** says whether what is installed works, and it is the only thing the exit code
 follows. **Onboarding readiness** says whether onboarding is finished (`ready`, `pending`,
 `incomplete`, or `not onboarded` for a manual install); it never changes the exit code.
+
+When the harness is unhealthy, each cause gets its own line with the command that fixes it:
+
+```text
+Harness health: unhealthy
+  - skill ftd is missing → run `npx @ericrisco/rsc@4.2.8 sync`
+```
+
+The command is pinned to the release your `.rsc.json` declares (`catalogVersion`), so a fix never
+moves the project to a release nobody here adopted.
+
+The full report, for scripts and bug reports, is `rsc doctor --json`.
 
 ### Something's off? `rsc repair`
 
@@ -560,7 +657,7 @@ its own when a task matches.
 
 ### 📐 Spec-Driven Development
 
-Two lanes for change: `ftd` for ordinary work, and the ten-phase chain when durable artifacts would
+Two lanes for change: `ftd` for ordinary work, and the ASDD chain when durable artifacts would
 settle a real ambiguity. `idea-refinement` runs inside `specify`; `decision-challenge` is on demand.
 
 [ftd](skills/ftd/) · [asdd](skills/asdd/) · [constitution](skills/constitution/) · [idea-refinement](skills/idea-refinement/) · [specify](skills/specify/) · [clarify](skills/clarify/) · [plan](skills/plan/) · [tasks](skills/tasks/) · [analyze](skills/analyze/) · [decision-challenge](skills/decision-challenge/) · [implement](skills/implement/) · [source-grounded-development](skills/source-grounded-development/) · [verify](skills/verify/) · [review](skills/review/) · [simplify-code](skills/simplify-code/) · [ship](skills/ship/) · [debug](skills/debug/) · [worktrees](skills/worktrees/) · [parallel](skills/parallel/) · [tidy](skills/tidy/)

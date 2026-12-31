@@ -123,7 +123,9 @@ function stackAliases({ skills, agents }) {
         kind: 'agent',
         backing: id,
         description: `Delegate ${skill} ${suffix} work to the installed ${id} agent.`,
-        body: delegate('agent', id),
+        body: delegate('agent', id) + (agent.role === 'reviewer'
+          ? '\nThe reviewer reads and searches files but cannot run commands: save the diff to a file first and pass its path.'
+          : ''),
       });
     }
   }

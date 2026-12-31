@@ -28,7 +28,7 @@ User-facing, conversational skills should keep the user oriented. When a skill's
 
 - **Situate** the user (where they are / what is built vs missing).
 - **Teach the why**, in the register `technical_level` sets (technical, or with analogies) — the voice is `orient`'s.
-- **Propose a next step phrased as a question** — never end in seco.
+- **Say what comes next** — phrased as a question when the user has something to decide, stated plainly when not; never end in seco.
 
 Encode this as `must_include` items in those skills' capability scenarios (see `skills/orient/evals/cases.yaml` for the canonical pattern). It scores through the existing coverage axis — no separate formula. Skills that own a purely mechanical task (lint, a single rename) are exempt and should not be penalized.
 

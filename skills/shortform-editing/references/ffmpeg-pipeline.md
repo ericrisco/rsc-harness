@@ -121,6 +121,6 @@ Expect: video `width=1080 height=1920 codec_name=h264 avg_frame_rate=30/1` (or `
 ## Troubleshooting
 
 - **Audio leads/lags video after the cut.** You re-stamped one stream but not the other — both `setpts=N/FRAME_RATE/TB` and `asetpts=N/SR/STB` must be present.
-- **Slow progressive drift across a long clip.** Variable frame rate source; normalize with `-vsync cfr -r 30` on the source before cutting.
+- **Slow progressive drift across a long clip.** Variable frame rate source; normalize with `-fps_mode cfr -r 30` (`-vsync` before ffmpeg 5.1) on the source before cutting.
 - **Plays in VLC but stalls in a browser/upload preview.** Missing `-movflags +faststart`; the moov atom is at the end. Re-mux: `ffmpeg -i out.mp4 -c copy -movflags +faststart fixed.mp4`.
 - **Captions show but unstyled.** You used `subtitles=` on an `.ass` file; switch to `ass=`.

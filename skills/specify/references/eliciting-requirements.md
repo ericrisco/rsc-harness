@@ -31,7 +31,7 @@ and the intent itself. Only what survives as unknown becomes a question or a
 What you genuinely cannot resolve here is exactly what `clarify` exists for.
 Naming it is the correct outcome, not a failure.
 
-## The frontier pattern
+## One question at a time
 
 A gap earns a question only if a *different answer would change the contract*.
 Apply this test before asking:
@@ -40,40 +40,35 @@ Apply this test before asking:
 > criterion change?" — No → don't ask; infer or type it as a point to clarify.
 > Yes → it is a question.
 
-Then decide *when* to ask it. Model the gaps as a tree: every decision branches
+Then decide *which one* to ask now. Model the gaps as a tree: every decision branches
 into the decisions hanging off it. The **frontier** is every gap whose
-prerequisites are already settled — what you can ask now without guessing at
-answers you have not heard. Ask the whole frontier in one round; ask nothing
-that depends on an answer still pending in that same round.
+prerequisites are already settled — what you could ask now without guessing at
+answers you have not heard. Keep that list to yourself. Ask the one whose answer
+changes the contract most, wait, fold the answer in, and recompute: one answer
+often removes the next question.
 
 ```text
-Round 1 (frontier: 3 independent gaps)
-❓ **Q1 — <title>**: <body, options if you have them>
-➡️ <your recommended answer>
----
-❓ **Q2 — <title>**: …
-➡️ …
----
-❓ **Q3 — <title>**: …
-➡️ …
+Frontier: 3 independent gaps (yours to track, not shown)
 
-→ user answers → fold in → recompute the frontier → Round 2
+❓ **<title>**: <body, options if you have them>
+➡️ <your recommended answer>
+
+→ user answers → fold in → recompute the frontier → next question
 ```
 
-Where the harness offers a native question selector, emit the round through it;
-otherwise emit the numbered text above. Same content either way.
+Where the harness offers a native question selector, use it with that single
+question; otherwise ask in text. Same content either way.
 
 **Facts are yours, decisions are theirs.** A gap that needs a fact from the
 environment (a file, a config, a version) is legwork, not a question: go find
-it. Don't block the round on it — a running search is an unsettled prerequisite,
-so only its dependents wait. Ask the rest of the frontier now.
+it. Don't block on it — a running search is an unsettled prerequisite, so only
+its dependents wait. Ask another question from the frontier meanwhile.
 
-**A frontier of one** is one question, and needs no apology. **A frontier of
-zero** is silence: never invent a question to look diligent.
+**An empty frontier** is silence: never invent a question to look diligent.
 
-**If an answer redefines a question you already emitted this round**, say so and
-drop it. Re-ask it next round. An answer given under a premise that has since
-moved is worse than no answer, because it looks settled.
+**If an answer moves the premise of an earlier one**, say so and re-ask the
+earlier question. An answer given under a premise that has since moved is worse
+than no answer, because it looks settled.
 
 Phrase by register:
 
@@ -84,10 +79,8 @@ Phrase by register:
 - **Technical** — terse, decision-shaped:
   > "Expired-link recovery in scope, or defer?"
 
-Always: emit the round → wait → record each answer in its section → confirm it
-→ recompute the frontier. Two independent questions in one message are
-fine; avoid questions whose answers depend on each other, which is what
-crossing a dependency produces.
+Always: ask one → wait → record the answer in its section → confirm it →
+recompute the frontier.
 
 ## Turning answers into testable criteria
 

@@ -29,7 +29,7 @@ function teamProject() {
 
 const event = (cwd, id, name, extra = {}) => handleLifecycle({ target: 'claude', event: name, native: { session_id: id, cwd, ...extra }, cwd });
 const contextOf = (r) => r.output?.hookSpecificOutput?.additionalContext || '';
-const ISOLATION = /rsc · aislamiento/;
+const ISOLATION = /rsc · isolation/;
 
 function recordsIn(dir) {
   const sessions = join(dir, '.rsc', 'memory', 'sessions');

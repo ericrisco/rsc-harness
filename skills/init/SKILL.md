@@ -137,7 +137,7 @@ cargan al arrancar la sesión."* Full skill map and sample printouts → `refere
 
 ### Phase 4 — GROUND
 
-Six checks once the skills are in. The SessionStart hook nudges each of these too; doing them here
+Seven checks once the skills are in. The SessionStart hook nudges the first three too; doing them here
 means the user starts clean.
 
 1. **Version control.** No `.git/` → offer `git init`; the SDD chain and the ship guard assume it.
@@ -169,6 +169,14 @@ means the user starts clean.
    Yes, or no clear answer → do nothing; it is on. No → run `npx @ericrisco/rsc emoji off`: it writes
    `.rsc/.no-emoji`, and from the next session no reply, commit or rsc message carries an emoji
    (`emoji on` undoes it). It is a project switch, recorded in `.rsc.json` on the next sync.
+7. **Where the knowledge lives.** Ask once, the project by default (`onboard` asks the same, and takes
+   `--knowledge <local|brain> --brain-url <https://…> --brain <name>`):
+   > *"¿Dónde guardo lo que aprenda de este proyecto: en el propio proyecto, o en tu servidor RSC Brain?"*
+
+   In the project, no server, or no clear answer → do nothing. A server → ask for its address and the
+   name of the brain, then run `npx @ericrisco/rsc brain connect <url> --brain <name>`. It opens the
+   browser, and the person signs in there: never ask for a key or a password in the chat. If it fails, the
+   wiki is still in the project and the command can be repeated.
 
 ### Phase 5 — HANDOFF
 
@@ -209,6 +217,6 @@ never fails).
 - References: `references/accompaniment-and-profile.md`, `references/discovery.md`,
   `references/recommend-skills.md`.
 
-## Orientación (siempre)
+## Orientation (always)
 
-Habla con la voz de `orient`: frases cortas, una idea por frase, y cada respuesta se entiende sola. Registro técnico o con analogías según `technical_level` en `02-DOCS/wiki/harness/user-profile.md`. Cierra cada turno con el **bloque-brújula** (📍 dónde estás · ➡️ siguiente, terminando en pregunta; ✅ y 🧭 cuando hay algo hecho o decidido). **Nunca termines en seco.** Protocolo completo: skill `orient` → `skills/orient/references/orientation-contract.md`. (Defiere a `suggest` el "¿instalo la skill que falta?".)
+Speak in the voice of `orient`, in the person's language: short sentences, one idea per sentence, and every answer understandable on its own. Technical or with analogies by `technical_level` in `02-DOCS/wiki/harness/user-profile.md`. Close every turn with the **brújula**, orient's closing block (📍 where you are · ➡️ next, a question only if there is something to decide; ✅ and 🧭 when something was done or decided), its labels in the person's language. **Never end a turn abruptly.** Full protocol: skill `orient` → `skills/orient/references/orientation-contract.md`. ("Install the missing skill?" belongs to `suggest`.)

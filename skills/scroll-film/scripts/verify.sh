@@ -57,13 +57,16 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/scroll-film-verify.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 [ -n "$FRAMES_DIR" ] && mkdir -p "$FRAMES_DIR"
 
+# Keep every decoded frame as is. ffmpeg 5.1 renamed the option and ffmpeg 9 removed the old name.
+if ffmpeg -hide_banner -h long 2>/dev/null | grep -- "-fps_mode" >/dev/null; then ALL_FRAMES="-fps_mode passthrough"; else ALL_FRAMES="-vsync 0"; fi
+
 # Every decoded frame of the last second, one file each: the final file is the real last frame.
 # (A plain -sseof seek with -frames:v 1 stops a few frames short and judges the wrong frame.)
 # The two last and the two first frames give the clips' own frame-to-frame step at the seam.
 edge_frames() { # clip index
   mkdir -p "$TMP/tail_$2" "$TMP/head_$2"
-  ffmpeg -v error -y -sseof -1 -i "$1" -vsync 0 "$TMP/tail_$2/%04d.png"
-  ffmpeg -v error -y -i "$1" -frames:v 2 -vsync 0 "$TMP/head_$2/%04d.png"
+  ffmpeg -v error -y -sseof -1 -i "$1" $ALL_FRAMES "$TMP/tail_$2/%04d.png"
+  ffmpeg -v error -y -i "$1" -frames:v 2 $ALL_FRAMES "$TMP/head_$2/%04d.png"
   ls "$TMP/tail_$2" | tail -2 > "$TMP/tail_$2.list"
 }
 ssim() { ffmpeg -v info -i "$1" -i "$2" -lavfi "[0][1]ssim" -f null - 2>&1 | grep -oE 'All:[0-9.]+' | tail -1 | cut -d: -f2; }

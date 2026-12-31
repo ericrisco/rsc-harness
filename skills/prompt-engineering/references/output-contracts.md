@@ -47,7 +47,7 @@ Raw form (no SDK helper):
 
 ## Anthropic — `output_config.format`
 
-Constrained decoding against a JSON Schema: the first text block of the answer is valid JSON in
+Constrained decoding against a JSON Schema: at `end_turn`, the last text block is valid JSON in
 your shape. Two older routes now fail on current Claude models: **assistant prefill** and **forced
 tool use** (`tool_choice` of `tool` or `any`) both return a `400`. Do not use either to coerce
 a shape. Strict tool use (`"strict": true` on a tool) remains the right tool when you want the
@@ -68,7 +68,9 @@ msg = client.messages.create(
     }}},
     messages=[{"role": "user", "content": prompt}],
 )
-text = next(b.text for b in msg.content if b.type == "text")
+if msg.stop_reason != "end_turn":        # refusal, max_tokens, schema_enforcement_failed: do not parse
+    raise RuntimeError(f"no usable answer: {msg.stop_reason}")
+text = [b.text for b in msg.content if b.type == "text"][-1]
 result = json.loads(text)  # {"category": "..."}
 ```
 

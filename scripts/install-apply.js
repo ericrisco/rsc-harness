@@ -18,6 +18,7 @@ import { withDefaultSkillFloor } from './lib/default-skill-floor.js';
 import { isRetired, replaceRetired } from './lib/retired-skills.js';
 import { readManifest, writeManifest } from './lib/manifest-file.js';
 import { createBackup } from './lib/backups.js';
+import { BRAIN_BLOCK_START, stripBrainBlock } from './lib/brain-ignore.js';
 import { removeUnmodifiedSkeleton } from './lib/tools-skeleton.js';
 import {
   targetHasCommands, resolveCommands, reconcileCommands, commandPath, allPotentialCommandNames,
@@ -242,6 +243,7 @@ export function recordInManifest({ cwd, target, skillIds, agentIds = [], catalog
     agentModels: prev.agentModels,
     worktreeManager: prev.worktreeManager,
     isolation: prev.isolation,
+    knowledge: prev.knowledge,
     onboarding: onboarding ?? prev.onboarding,
   });
 }
@@ -939,8 +941,8 @@ export async function purgeReport({ home, cwd = process.cwd(), withDocs = false,
   const gitignore = join(cwd, '.gitignore');
   if (existsSync(gitignore)) {
     const text = readFileSync(gitignore, 'utf8');
-    if (text.includes(RSC_IGNORE_HEADER)) {
-      const rest = stripIgnoreBlocks(text);
+    if (text.includes(RSC_IGNORE_HEADER) || text.includes(BRAIN_BLOCK_START)) {
+      const rest = stripBrainBlock(stripIgnoreBlocks(text));
       if (rest.trim() === '') { removed.add(gitignore); if (!dryRun) rmSync(gitignore, { force: true }); }
       else { cleaned.add(gitignore); if (!dryRun) writeFileSync(gitignore, rest.endsWith('\n') ? rest : `${rest}\n`); }
     }

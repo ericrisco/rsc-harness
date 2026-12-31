@@ -25,23 +25,21 @@ test('specify has an exit gate that names a runnable command', () => {
   assert.doesNotMatch(specify, /npm run spec:gate/, "the npm script only exists inside the rsc package");
 });
 
-test('the frontier replaces one-question-per-turn in body and reference', () => {
-  assert.match(specify, /ask the frontier, never cross a dependency/i);
-  assert.doesNotMatch(specify, /Never batch/);
-  assert.match(elicit, /## The frontier pattern/);
-  assert.doesNotMatch(elicit, /one-question-at-a-time pattern/);
+test('specify asks one question at a time, in body and reference', () => {
+  // Same rule as clarify and asdd: a batch makes the person triage instead of decide. The frontier
+  // stays as the way to pick the next question, never as something to send whole.
+  assert.match(specify, /one question at a time, never cross a dependency/i);
+  assert.match(specify, /\*\*Ask one question, then wait\.\*\*/);
+  assert.match(elicit, /## One question at a time/);
+  assert.match(clarify, /one question at a time/i);
 });
 
-test('no section still prescribes one question per turn — the dial included', () => {
-  // The accompaniment dial is where this contradiction survived the first pass: L3 said "still one
-  // question at a time" long after the discipline changed.
-  // Exactly one mention is legitimate: the sentence that names the old rule in order to reject it.
-  const mentions = specify.match(/one.question.(?:at a time|per turn)/gi) || [];
-  assert.equal(mentions.length, 1, `"one question per turn" appears ${mentions.length}x`);
-  assert.match(specify, /The cure is not one question per turn/);
-  assert.doesNotMatch(specify, /still one question at a time/i);
-  assert.doesNotMatch(elicit, /one.question.(?:at a time|per turn)/i);
-  assert.match(specify, /one round per frontier/);
+test('no section still prescribes a batch of questions', () => {
+  for (const [name, text] of [['specify', specify], ['eliciting-requirements', elicit], ['evals', evals]]) {
+    assert.doesNotMatch(text, /whole frontier/i, name);
+    assert.doesNotMatch(text, /one (?:numbered )?round|per round|per frontier|frontier.round/i, name);
+    assert.doesNotMatch(text, /independent questions in one message/i, name);
+  }
 });
 
 test('the frontier rule names no harness tool, so it ports to every target', () => {
@@ -65,10 +63,9 @@ test('clarify acts on the types instead of re-asking them, and must declare outc
   assert.match(clarify, /every typed point in the handoff has its declared outcome/i);
 });
 
-test('the evals no longer demand one question per turn, and require the dependency case', () => {
-  assert.doesNotMatch(evals, /ONE at a time|one at a time/);
-  assert.match(evals, /FRONTIER in one numbered round/);
-  assert.match(evals, /hinges on another still-open one is held for the next round/);
+test('the evals grade one question at a time, and require the dependency case', () => {
+  assert.match(evals, /ONE question at a time/);
+  assert.match(evals, /hinges on another still-open one is held until that one is settled/);
 });
 
 test('the leading word is repeated as a token, not defined once and dropped', () => {
@@ -85,7 +82,7 @@ test('the pruned anti-pattern rows left a pointer to where each rule lives posit
   assert.equal(rows, 7, `anti-patterns table holds ${rows} rows`);
   assert.match(specify, /are stated positively above/);
   // Each pruned rule must be findable in positive voice, or the prune lost it.
-  for (const positive of [/ask the frontier/i, /Read the `constitution`/, /PROPOSE 2-3 approaches/, /## Approval is its own exchange/]) {
+  for (const positive of [/one question at a time/i, /Read the `constitution`/, /PROPOSE 2-3 approaches/, /## Approval is its own exchange/]) {
     assert.match(specify, positive);
   }
 });

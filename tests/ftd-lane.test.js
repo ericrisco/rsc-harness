@@ -94,3 +94,12 @@ test('9 · the corpus carries the cases this lane exists because of', () => {
   assert.ok(corpus.cases.some((c) => c.expect === 'asdd' && /(explicit|pide|asks|propos)/i.test(c.why)),
     'and the chain is entered by request or accepted proposal, never by the harness alone');
 });
+
+// E2E 2026-12-19 (F14): «Never inside the code repository» read as a contradiction in an ordinary
+// project, where 02-DOCS/ IS inside the code repo. The skill says which case the rule is about.
+test('the feature document rule explains the single-repository case', () => {
+  const ftd = read('skills', 'ftd', 'SKILL.md');
+  assert.match(ftd, /Never inside the code\s+repository/, 'the workspace rule stays');
+  assert.match(ftd, /single repository with no container/);
+  assert.match(ftd, /That is expected, not a violation\./);
+});

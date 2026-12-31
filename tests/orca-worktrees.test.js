@@ -115,7 +115,7 @@ test('#350 Orca isolation guidance retains warnings for unverified sessions', ()
   const root = repo(); write(root, '.rsc.json', JSON.stringify({ worktreeManager: 'orca' }));
   capture({ cwd: root, worktreeCwd: root, target: 'codex', sessionId: 'other', event: 'start' });
   const message = isolationContext({ project: root, here: root, sessionId: 'mine', target: 'claude' });
-  assert.match(message, /otra sesión/); assert.match(message, /Orca/); assert.match(message, /orca worktree current --json/);
-  assert.match(message, /sesiones/); assert.match(message, /orca worktree create/);
+  assert.match(message, /another session/); assert.match(message, /Orca/); assert.match(message, /orca worktree current --json/);
+  assert.match(message, /sessions/); assert.match(message, /orca worktree create/);
   assert.doesNotMatch(message, /`git worktree add/);
 });

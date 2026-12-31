@@ -650,6 +650,19 @@ function subjects(cwd, commits) {
 // `closeLanded`), so the exchange branch's copy is asked too — a local ref, no network.
 const isDone = (text) => /^status:[ \t]*done[ \t]*$/mu.test(String(text || '').replace(/\r\n/gu, '\n').match(/^---\n([\s\S]*?)\n---(?:\n|$)/u)?.[1] || '');
 
+// With the wiki in RSC Brain no commit and no `git status` names its documents, so the ones of this branch
+// are found by what they say of themselves.
+function branchDocuments(cwd, branch) {
+  if (!branch || !existsSync(join(cwd, '.rsc', 'brain', 'state.json'))) return [];
+  const dir = join(cwd, '02-DOCS', 'wiki', 'ftd');
+  try {
+    return readdirSync(dir).filter((n) => n.endsWith('.md')).filter((n) => {
+      const header = readFileSync(join(dir, n), 'utf8').replace(/\r\n/gu, '\n').match(/^---\n([\s\S]*?)\n---/u)?.[1] || '';
+      return header.split('\n').some((l) => l.match(/^branch:\s*["']?([^"'\s]+)/u)?.[1] === branch);
+    }).map((n) => `02-DOCS/wiki/ftd/${n}`);
+  } catch { return []; }
+}
+
 function nextSteps(cwd, files) {
   const out = [];
   for (const rel of files.filter((f) => /^02-DOCS\/wiki\/(ftd|sdd\/(specs|plans|progress))\/[^/]+\.md$/u.test(f)).slice(0, 3)) {
@@ -669,7 +682,7 @@ function nextSteps(cwd, files) {
 function renderContext(record, match, lessons, config, cwd = process.cwd()) {
   if (!record && !lessons.length) return '';
   const done = record ? subjects(cwd, record.commits) : [];
-  const next = record ? nextSteps(cwd, record.files) : [];
+  const next = record ? nextSteps(cwd, [...new Set([...record.files, ...branchDocuments(cwd, record.branch)])]) : [];
   const lines = record ? [
     `[rsc local ${match} continuation]`,
     `source: ${record.target}/${record.sessionId} (${record.timestamps.startedAt} → ${record.timestamps.updatedAt})`,

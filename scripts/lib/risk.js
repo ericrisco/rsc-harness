@@ -6,7 +6,8 @@
 // Spec: 02-DOCS/wiki/sdd/specs/asdd-v4.md.
 
 import { spawnSync } from 'node:child_process';
-import { NESTED_WORKTREES, SELLO_STATE_PATHS, classifyChange, lensesRequired, readEffectiveConfig, trunkRef } from '../../targets/sello.mjs';
+import { NESTED_WORKTREES, RISK_TABLE, SELLO_STATE_PATHS, classifyChange, lensesRequired, readEffectiveConfig, trunkRef } from '../../targets/sello.mjs';
+import { staysOutLine } from './install-reference.js';
 
 function git(root, args) {
   const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
@@ -60,20 +61,55 @@ export function assess(paths, cfg = null, texts = {}, details = {}) {
   };
 }
 
+const HIGH_CLASSES = new Set(RISK_TABLE.filter((row) => row.tier >= 2).map((row) => row.class));
+
+/** The paths that put a change at tier 2, by the class that did it. */
+export function tierTwoCauses(r) {
+  if (r.tier < 2) return [];
+  const byContent = new Map((r.content || []).map((h) => [h.path, h.class]));
+  const byRule = new Map((r.rules || []).filter((x) => x.tier >= 2).map((x) => [x.path, x.class]));
+  return Object.entries(r.paths || {})
+    .filter(([p, c]) => HIGH_CLASSES.has(c) || byContent.has(p) || byRule.has(p))
+    .map(([p, c]) => ({ path: p, class: byRule.get(p) || (HIGH_CLASSES.has(c) ? c : byContent.get(p) || c) }));
+}
+
+function whyLine(r) {
+  const causes = tierTwoCauses(r);
+  if (!causes.length) return r.configError ? ['why tier 2: the risk configuration could not be read (see below)'] : [];
+  const shown = causes.slice(0, 3).map((c) => `${c.class} in ${c.path}`).join(', ');
+  return [`why tier 2: ${shown}${causes.length > 3 ? ` and ${causes.length - 3} more` : ''}`];
+}
+
 export function render(r) {
-  const top = Object.entries(r.paths).filter(([, c]) => r.tier === 0 || c !== 'docs');
+  // Docs are left out of the list when something heavier is there, but never when the change is being
+  // explained as install files: then every path is listed, so the counts match what is shown (N03).
+  const installed = new Set(r.uncommittedHarness?.paths || []);
+  const top = Object.entries(r.paths).filter(([p, c]) => r.tier === 0 || c !== 'docs' || installed.size);
   return [
     `tier ${r.tier}`,
     `classes: ${r.classes.join(', ') || 'none'}`,
     `reviewers: ${r.reviewers}`,
     `human approval: ${r.humanApproval ? 'required' : 'not required'}`,
     ...(r.base ? [`base: ${r.base}`] : []),
-    ...(r.escalate ? ['escalate: asdd — tier 2 needs a spec linked to this branch (`branch: <name>` in its frontmatter) that passes `npx @ericrisco/rsc spec gate`; push and PR are refused until it exists. Write it now, before more code.'] : []),
+    ...whyLine(r),
+    // F12/N03/N04 — files byte-for-byte what rsc installed (scripts/lib/install-reference.js), named
+    // with the exact command that commits them. They keep their tier: only the message changes, and
+    // only when they are the whole reason for tier 2.
+    ...(r.uncommittedHarness ? [
+      r.uncommittedHarness.onlyCause
+        ? `harness not committed: .rsc.json is not in git yet, and the ${r.uncommittedHarness.paths.length} file(s) marked "rsc install" below are exactly what rsc installed. They are what makes this tier 2; your change alone is tier ${r.uncommittedHarness.tierWithout}. Commit them first, on their own, then run \`npx @ericrisco/rsc risk\` again:`
+        : `harness not committed: .rsc.json is not in git yet, and the ${r.uncommittedHarness.paths.length} file(s) marked "rsc install" below are exactly what rsc installed. Commit them first, on their own, so the next \`rsc risk\` reads only your change:`,
+      `  ${r.uncommittedHarness.command}`,
+      // Review round 2: a changed file the install owns that is not what rsc wrote is the person's
+      // change. It is said, and it never goes in the harness commit.
+      ...(r.uncommittedHarness.excludedTiers || []).map((f) => `  ${staysOutLine(f)}`),
+    ] : []),
+    ...(r.escalate && !r.uncommittedHarness?.onlyCause ? ['escalate: asdd — tier 2 needs a spec linked to this branch (`branch: <name>` in its frontmatter) that passes `npx @ericrisco/rsc spec gate`; push and PR are refused until it exists. Write it now, before more code.'] : []),
     ...(r.policySource ? [`policy: ${r.policySource}`] : []),
     ...(r.rules || []).map(r => `  rule: ${r.class} in ${r.path}: ${r.because}`),
     ...(r.configError ? [`config ignored: ${r.configError}`] : []),
     ...(r.content || []).slice(0, 10).map((h) => `  content: ${h.class} in ${h.path} ("${h.match}")`),
-    ...top.slice(0, 20).map(([p, c]) => `  ${c.padEnd(10)} ${p}`),
-    ...(top.length > 20 ? [`  … ${top.length - 20} more`] : []),
+    ...top.slice(0, 40).map(([p, c]) => `  ${c.padEnd(10)} ${p}${installed.has(p) ? '   (rsc install)' : ''}`),
+    ...(top.length > 40 ? [`  … ${top.length - 40} more`] : []),
   ].join('\n');
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, chmodSync, realpathSync, openSync, closeSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from './helpers/scratch.js';
 import { join } from 'node:path';
@@ -71,6 +71,109 @@ test('an existing hook of theirs is still moved aside and chained when the direc
   assert.equal(r.installed, true);
   assert.equal(r.chained, true);
   assert.ok(readFileSync(join(dir, 'post-merge.rsc-local'), 'utf8').includes('echo theirs'));
+});
+
+test('#418: a managed local copy cannot be invoked, even before the next repair', () => {
+  const d = repo();
+  const hook = join(hooksDir(d), 'post-merge');
+  assert.ok(installMergeHook(d).installed);
+  // Stop at the first unwanted call. Running an unguarded copy as-is could exhaust the host.
+  writeFileSync(hook + '.rsc-local', `#!/bin/sh\n${HOOK_MARKER}\necho recursed\n`, { mode: 0o755 });
+  mkdirSync(join(d, '.rsc'));
+  writeFileSync(join(d, '.rsc', 'worktree-reaper.mjs'), 'console.log("cleaned")');
+  assert.equal(execFileSync(hook, ['0'], { cwd: d, encoding: 'utf8' }), 'cleaned\n');
+});
+
+test('#418: mentioning the marker in a diagnostic does not make a user hook ours', () => {
+  const d = repo();
+  const hook = join(hooksDir(d), 'post-merge');
+  const theirs = `#!/bin/sh\necho 'Checking ${HOOK_MARKER}'\n`;
+  writeFileSync(hook, theirs, { mode: 0o755 });
+  assert.ok(installMergeHook(d).chained);
+  assert.ok(installMergeHook(d).chained);
+  assert.equal(readFileSync(hook + '.rsc-local', 'utf8'), theirs);
+  assert.equal(execFileSync(hook, ['0'], { cwd: d, encoding: 'utf8' }), `Checking ${HOOK_MARKER}\n`);
+});
+
+test('#418: a real local hook gets its arguments once even if it calls back into post-merge', () => {
+  const d = repo();
+  const hook = join(hooksDir(d), 'post-merge');
+  // Re-enter only once even if the guard fails.
+  const theirs = '#!/bin/sh\necho "local $1"\n[ "$1" = 0 ] && "$(dirname "$0")/post-merge" 1\nexit 1\n';
+  writeFileSync(hook, theirs, { mode: 0o755 });
+  assert.ok(installMergeHook(d).chained);
+  assert.ok(installMergeHook(d).chained);
+  assert.equal(readFileSync(hook + '.rsc-local', 'utf8'), theirs);
+  assert.equal(execFileSync(hook, ['0'], { cwd: d, encoding: 'utf8' }), 'local 0\n');
+});
+
+test('#418: chaining a merge in a different repository still runs its hook', () => {
+  const a = repo();
+  const b = repo();
+  const first = join(hooksDir(a), 'post-merge');
+  const second = join(hooksDir(b), 'post-merge');
+  writeFileSync(first, '#!/bin/sh\ncd "$OTHER" && .git/hooks/post-merge 1\n', { mode: 0o755 });
+  writeFileSync(second, '#!/bin/sh\necho "other $1"\n', { mode: 0o755 });
+  assert.ok(installMergeHook(a).chained);
+  assert.ok(installMergeHook(b).chained);
+  const env = { ...process.env, OTHER: b };
+  assert.equal(execFileSync(first, ['0'], { cwd: a, env, encoding: 'utf8' }), 'other 1\n');
+});
+
+test('#418: repair removes an old managed duplicate and publishes a complete new file', () => {
+  const d = repo();
+  const hook = join(hooksDir(d), 'post-merge');
+  const old = `#!/bin/sh\n${HOOK_MARKER}\nexit 0\n`;
+  writeFileSync(hook, old);
+  writeFileSync(hook + '.rsc-local', old);
+  const reader = openSync(hook, 'r');
+  try {
+    assert.deepEqual(installMergeHook(d), { installed: true, chained: false });
+    assert.equal(existsSync(hook + '.rsc-local'), false);
+    assert.equal(readFileSync(reader, 'utf8'), old, 'an existing reader never sees an in-place rewrite');
+    assert.match(readFileSync(hook, 'utf8'), /worktree-reaper.mjs/);
+  } finally { closeSync(reader); }
+});
+
+test('#418: a concurrent installer in a linked checkout leaves the shared hook and lock alone', () => {
+  const d = repo();
+  const wt = join(d, 'wt');
+  git(d, 'worktree', 'add', '-q', wt, '-b', 'tmp');
+  const hook = join(hooksDir(d), 'post-merge');
+  writeFileSync(hook, '#!/bin/sh\necho theirs\n');
+  writeFileSync(hook + '.rsc-lock', 'in progress');
+  const result = installMergeHook(wt);
+  assert.equal(result.installed, false);
+  assert.match(result.reason, /rsc repair/);
+  assert.ok(result.reason.includes(hook + '.rsc-lock'));
+  assert.equal(readFileSync(hook + '.rsc-lock', 'utf8'), 'in progress');
+  assert.equal(readFileSync(hook, 'utf8'), '#!/bin/sh\necho theirs\n');
+  assert.equal(existsSync(hook + '.rsc-local'), false);
+});
+
+test('#418: two unrelated hooks are never overwritten to make room for ours', () => {
+  const d = repo();
+  const hook = join(hooksDir(d), 'post-merge');
+  writeFileSync(hook, '#!/bin/sh\necho first\n');
+  writeFileSync(hook + '.rsc-local', '#!/bin/sh\necho second\n');
+  assert.equal(installMergeHook(d).installed, false);
+  assert.equal(readFileSync(hook, 'utf8'), '#!/bin/sh\necho first\n');
+  assert.equal(readFileSync(hook + '.rsc-local', 'utf8'), '#!/bin/sh\necho second\n');
+  assert.equal(existsSync(hook + '.rsc-lock'), false);
+});
+
+test('#418: repair after an interrupted copy reuses only an identical backup', () => {
+  const d = repo();
+  const hook = join(hooksDir(d), 'post-merge');
+  const local = hook + '.rsc-local';
+  const theirs = '#!/bin/sh\necho original\n';
+  writeFileSync(hook, theirs, { mode: 0o755 });
+  writeFileSync(local, theirs, { mode: 0o644 });
+  assert.equal(installMergeHook(d).installed, false, 'different permissions must not be silently lost');
+  chmodSync(local, 0o755);
+  assert.deepEqual(installMergeHook(d), { installed: true, chained: true });
+  assert.equal(readFileSync(local, 'utf8'), theirs);
+  assert.equal(execFileSync(hook, ['0'], { cwd: d, encoding: 'utf8' }), 'original\n');
 });
 
 // The worst half of the defect was not the misplaced file — it was the report. `doctor` read the

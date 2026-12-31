@@ -13,7 +13,7 @@
 // Paths inside `.worktrees/<branch>/` are classified as that worktree sees them, and a branch whose
 // own commits already touch a feature document counts as documented.
 // Off for a project with .rsc/.no-ftd-nudge. Fail-open on every error.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -24,8 +24,8 @@ const KEEP = 50;
 export const NUDGE = 'rsc · lane: this session is changing code and has no feature document yet. ' +
   'Before going on, decide the lane and say it in one line: simple → write 02-DOCS/wiki/ftd/<slug>.md now ' +
   '(frontmatter author/branch/status: in-progress; Intent, Scope, Checklist with how each item is proven, Evidence, Next) — one document per feature, ' +
-  'a box ticked only with its observed proof under Evidence, Next kept current; big or ' +
-  'interlocking → SDD (spec first). A one-line, zero-risk change needs no document: say so instead.';
+  'a box ticked only with its observed proof under Evidence, Next kept current; decisions ' +
+  'that affect each other, whatever the size → ASDD (spec first). A one-line, zero-risk change needs no document: say so instead.';
 
 const posix = (p) => p.split(sep).join('/');
 
@@ -79,6 +79,16 @@ function gitOut(cwd, args) {
   return r.status === 0 ? (r.stdout || '').trim() : null;
 }
 
+function documentNames(checkout, branch) {
+  const dir = join(checkout, '02-DOCS', 'wiki', 'ftd');
+  let names = [];
+  try { names = readdirSync(dir); } catch { return false; }
+  return names.filter((n) => n.endsWith('.md')).some((n) => {
+    const header = readFileSync(join(dir, n), 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] || '';
+    return header.split(/\r?\n/).some((l) => l.match(/^branch:\s*["']?([^"'\s]+)/)?.[1] === branch) && !/^status:\s*done\s*$/m.test(header);
+  });
+}
+
 /**
  * Is this branch already documented — does a commit of its own, not on the default branch, touch a
  * feature document? Then the session is continuing documented work (resolving a merge conflict, a
@@ -90,6 +100,8 @@ export function branchHasFeatureDoc(checkout) {
   try {
     const head = gitOut(checkout, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
     if (!head) return false;
+    // Where no commit carries the documents (the wiki in RSC Brain), the document says whose it is.
+    if (existsSync(join(checkout, '.rsc', 'brain', 'state.json')) && documentNames(checkout, head)) return true;
     const remoteHead = gitOut(checkout, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
     const trunk = [remoteHead, 'origin/main', 'origin/master', 'main', 'master']
       .filter(Boolean)

@@ -208,7 +208,7 @@ test('emoji 5a: with .no-emoji the injected body closes in words and carries the
   const root = marked('.no-emoji');
   const out = sessionStart(root);
   assert.ok(out.length > 1000, 'the body is still injected');
-  for (const word of ['Dónde estás:', 'Siguiente:', 'Hecho:', 'Decidido:']) assert.ok(out.includes(word), word);
+  for (const word of ['Where you are:', 'Next:', 'Done:', 'Decided:']) assert.ok(out.includes(word), word);
   assert.match(out, /no reply, commit, pull request or document carries an emoji/i);
   assert.match(out, /even when a skill or a template shows one/i);
   const body = out.slice(0, out.indexOf('===== rsc') === -1 ? undefined : out.indexOf('===== rsc'));
@@ -220,7 +220,7 @@ test('emoji 5b: without the marker the injected body is byte for byte the skill,
   const root = fresh('rsc-emoji-start-');
   const out = sessionStart(root);
   assert.ok(out.startsWith(suggest));
-  assert.ok(out.includes(`${PIN} d\u00F3nde est\u00E1s`));
+  assert.ok(out.includes(`${PIN} where you are`));
   assert.doesNotMatch(out, /no reply, commit, pull request or document carries an emoji/i);
 });
 
@@ -250,7 +250,7 @@ test('emoji 6: orient, its contract and git-workflow say what to do with .no-emo
   for (const p of ['skills/orient/SKILL.md', 'skills/orient/references/orientation-contract.md', 'skills/git-workflow/SKILL.md', 'skills/git-workflow/references/gitmoji.md']) {
     assert.match(read(p), /\.rsc\/\.no-emoji/, p);
   }
-  assert.match(read('skills/orient/references/orientation-contract.md'), /Dónde estás:/);
+  assert.match(read('skills/orient/references/orientation-contract.md'), /Where you are:/);
   assert.match(read('skills/init/SKILL.md'), /--emoji/);
   assert.match(read('README.md'), /rsc emoji <on\|off>/);
 });

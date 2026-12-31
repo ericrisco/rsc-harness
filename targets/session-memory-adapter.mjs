@@ -120,19 +120,20 @@ export function isolationContext({ project, here, sessionId, target, memoryRoot 
   if (existsSync(join(project, '.rsc', '.no-worktree-isolation'))) return '';
   const others = otherActiveSessions({ cwd: project, worktreeCwd: here, sessionId, target, memoryRoot });
   if (!others.length) return '';
-  const who = others.map((o) => `${o.target}${o.branch ? ` en «${o.branch}»` : ''}`).join(', ');
+  const who = others.map((o) => `${o.target}${o.branch ? ` on "${o.branch}"` : ''}`).join(', ');
   let orca = Boolean(process.env.ORCA_WORKTREE_ID || process.env.ORCA_WORKSPACE_ID);
   try { orca ||= JSON.parse(readFileSync(join(project, '.rsc.json'), 'utf8'))?.worktreeManager === 'orca'; } catch { /* normal warning below */ }
-  if (orca) return `rsc · aislamiento: otra sesión está trabajando en esta misma carpeta (${who}). ` +
-    'Orca gestiona este entorno: consulta `orca worktree current --json` y verifica las identidades de las sesiones antes de compartir el checkout. ' +
-    'El parentesco entre worktrees no demuestra que las sesiones pertenezcan a la misma tarea; sin esa verificación se mantiene el aislamiento. ' +
-    'Crea trabajo independiente con `orca worktree create --name <tarea> --no-parent --base-branch origin/<troncal> --json`, ' +
-    'espera a que terminen sus hooks de preparación y trabaja en la ruta que devuelve Orca. No cambies de rama en esta carpeta.';
-  return `rsc · aislamiento: otra sesión está trabajando en esta misma carpeta (${who}). ` +
-    'Cualquier cambio de esta petición se hace en un worktree en `.worktrees/` de la raíz, nunca dentro de una carpeta de proyecto: ' +
-    '`git worktree add .worktrees/<rama> -b <rama>` (si el proyecto está en una subcarpeta, `git -C <proyecto> worktree add <raíz>/.worktrees/<proyecto>-<rama> -b <rama>`, con la ruta absoluta) y se trabaja dentro. ' +
-    'No cambies de rama en esta carpeta. Dile a la persona en una línea dónde estás trabajando, para que ' +
-    'abra o levante el proyecto desde allí.';
+  // English, like every injected text (E2E 2026-12-19, F15): the agent tells the person in their language.
+  if (orca) return `rsc · isolation: another session is working in this same folder (${who}). ` +
+    'Orca manages this environment: check `orca worktree current --json` and verify the session identities before sharing the checkout. ' +
+    'Worktree parentage does not prove that the sessions belong to the same task; without that check, isolation stays. ' +
+    'Create independent work with `orca worktree create --name <task> --no-parent --base-branch origin/<trunk> --json`, ' +
+    'wait for its setup hooks to finish and work in the path Orca returns. Do not switch branches in this folder.';
+  return `rsc · isolation: another session is working in this same folder (${who}). ` +
+    'Any change for this request is made in a worktree under `.worktrees/` at the root, never inside a project folder: ' +
+    '`git worktree add .worktrees/<branch> -b <branch>` (if the project is in a subfolder, `git -C <project> worktree add <root>/.worktrees/<project>-<branch> -b <branch>`, with the absolute path) and work inside it. ' +
+    'Do not switch branches in this folder. Tell the person in one line, in their language, where you are working, so they ' +
+    'open or run the project from there.';
 }
 
 export function contextFromNativeOutput(target, output = {}) {

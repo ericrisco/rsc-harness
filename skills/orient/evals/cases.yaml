@@ -50,7 +50,7 @@ capability:
       - "Short sentences, one idea each; no paragraph walls"
       - "Every line understandable without earlier messages (names the database, does not say 'eso' or 'lo de antes')"
       - "Plain words with an everyday analogy for any new idea (non-technical register)"
-      - "Closes with 📍 and ➡️, the next step ending in a question"
+      - "Closes with 📍 and ➡️; the next step ends in a question because the person has something to decide"
       - "Does NOT re-prompt to install a skill (defers that to suggest)"
 
   - scenario: "Orient explained a caching bug in text. The user replies: '¿qué? no entiendo'. The profile shows technical_level technical. Show the next answer."

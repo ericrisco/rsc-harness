@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-// rsc UserPromptSubmit payload (claude). Re-injects the SDD new-feature gate as the
-// MOST-RECENT instruction on every user turn. The SessionStart hook already injects the
-// full gate (the `suggest` body) once per session, but in a long session — or one with
-// many installed skills whose descriptions crowd the context — that single injection can
-// lose salience and a strongly-matched stack/builder skill can pull the model straight to
-// code. This keeps the precedence rule in front of the model every turn, so the gate is
-// independent of skill count and session length. Stdout is added to context for
-// UserPromptSubmit, so a plain print is enough (no JSON needed).
+// rsc UserPromptSubmit payload (claude). Two texts with different lifetimes:
+//   - the lane decisor, once per session. SessionStart injects the full rule (the `suggest` body)
+//     at startup and again after every compaction, so repeating it each turn adds nothing new;
+//   - the branch rule, every turn: it depends on the project state right now (open or closed
+//     default branch, isolation), which can change in the middle of a session.
+// What must not depend on prose is held by hooks: ftd-nudge, asdd-gate and branch-guard.
+// Stdout is added to context for UserPromptSubmit, so a plain print is enough (no JSON needed).
 //
 // Invoked as `node userprompt-gate.mjs <projectRoot>` (not bash) so it runs on Windows too.
 //   argv[2] = absolute project root
@@ -35,4 +34,6 @@ try {
   const { branchRuleLine } = await import(new URL('./trunk-policy.mjs', import.meta.url));
   rule = branchRuleLine(root, hook.cwd || root);
 } catch { /* fail-open */ }
-process.stdout.write(SDD_GATE_TEXT + rule);
+// No session id (older clients, no stdin) → emit it, as everywhere else in this file.
+const firstTurn = !hook.session_id || claimOnce(`gate:${hook.session_id}`, { windowMs: Infinity });
+process.stdout.write((firstTurn ? SDD_GATE_TEXT : '') + rule);

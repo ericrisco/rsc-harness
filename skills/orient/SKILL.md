@@ -31,7 +31,7 @@ Three habits make those rules hold (adapted from the `i-have-adhd` skill, ayghri
 
 - **The answer goes first.** The first line is the answer, the verdict or the action. Context comes
   after, and only if it is needed. A reader who stops after one line must still know the answer.
-- **Five visible items at most.** Group a longer list and show the five that matter now. Keep the
+- **Show what matters now.** Group a long list and lead with the items that matter now. Keep the
   rest and give it when asked or when it becomes next. Never drop an item that matters.
 - **Check before you send.** Delete a first sentence that only announces what follows. Delete
   closing filler ("hope this helps"); the brújula is the close. Delete a "perhaps" that adds
@@ -47,7 +47,7 @@ Read `technical_level` in `02-DOCS/wiki/harness/user-profile.md`.
 |---|---|
 | `technical` | Technical terms, used directly. No 101s. |
 | `non-technical`, `mixed` | Plain words. One everyday analogy for each new idea. |
-| no profile | Analogies. Ask once: "¿Te hablo en lenguaje técnico o con analogías?" and save the answer. |
+| no profile | Analogies. Ask once, in the person's language: "Shall I use technical terms or analogies?" and save the answer. |
 
 The person can change it by saying so ("háblame más técnico", "con analogías"). Update
 `technical_level` (`technical` or `non-technical`), confirm in one line, apply it from this turn.
@@ -71,22 +71,22 @@ cero"). Forms, the from-zero page and the video step → `references/explain-lad
 
 ## The brújula — close every turn
 
-No turn ends in seco. One block, at the end, never mid-work.
+No turn ends abruptly. One block, at the end, never mid-work.
 
 ```text
-📍 Dónde estás — the state, in one sentence that stands alone
-✅ Qué has hecho — only when something was done
-🧭 Por qué — only when a decision was made; one sentence
-➡️ Siguiente — 1-3 concrete options, ending in a question
+📍 Where you are — the state, in one sentence that stands alone
+✅ What was done — only when something was done
+🧭 Why — only when a decision was made; one sentence
+➡️ Next — 1-3 concrete options; a question only when there is something to decide
 ```
 
-The labels are shown in Spanish; write them in the person's language (rule 1).
+The labels are shown in English; write them in the person's language (rule 1).
 📍 and ➡️ always. ✅ and 🧭 only when they carry something. Situate from what is **actually** built;
 an invented state is worse than a shorter block. At a real fork, ask: the fork is where the person's
 judgment is worth more than yours.
 
 **Emoji off.** If `.rsc/.no-emoji` exists, the block has no glyph: the same four lines open with
-`Dónde estás:`, `Hecho:`, `Decidido:` and `Siguiente:`, in the person's language. The session-start
+`Where you are:`, `Done:`, `Decided:` and `Next:`, written in the person's language. The session-start
 hook says so; the rule also holds for every reply, commit, pull request and document, whatever a skill or a template shows.
 
 ## Where this ends
