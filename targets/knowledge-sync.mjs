@@ -1078,10 +1078,14 @@ function fetchDown(root, timeout) {
   const refspecs = [`+refs/heads/${KNOWLEDGE_BRANCH}:refs/remotes/origin/${KNOWLEDGE_BRANCH}`,
     ...(def ? [`+refs/heads/${def}:refs/remotes/origin/${def}`] : [])];
   // One round trip; absent upstream (no exchange branch yet) fails it, so the default goes alone.
+  const deadline = performance.now() + timeout;
   const both = run(root, ['fetch', '--quiet', 'origin', ...refspecs], { timeout });
   if (both.ok) return 'fetched';
   const absent = /couldn't find remote ref/i.test(both.err);
-  if (def && run(root, ['fetch', '--quiet', 'origin', refspecs[1]], { timeout }).ok && absent) return 'no-exchange-branch';
+  // The fallback shares the original fetch budget instead of restarting it.
+  const remaining = Math.floor(deadline - performance.now());
+  if (def && remaining > 0
+    && run(root, ['fetch', '--quiet', 'origin', refspecs[1]], { timeout: remaining }).ok && absent) return 'no-exchange-branch';
   if (!def && absent) return 'no-exchange-branch';
   return 'offline';
 }
